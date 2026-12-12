@@ -382,9 +382,18 @@ class Document(UUIDPrimaryKeyMixin, CreatedAtMixin, Base):
             name="sha256_hex_valid",
         ),
         CheckConstraint(
-            "processing_status IN ('registered', 'validated', 'archived')",
+            "processing_status IN ('registered', 'validated', 'queued', 'processing', 'processed', 'failed', 'archived')",
             name="processing_status_valid",
         ),
+        CheckConstraint(
+            "document_category IN ('bank_statement', 'sales_invoice', 'purchase_invoice', 'credit_note', 'debit_note', 'receipt', 'payroll', 'expense_statement', 'general_ledger_export', 'payment_gateway_statement', 'supporting_evidence')",
+            name="document_category_valid",
+        ),
+        CheckConstraint(
+            "scan_status IN ('pending', 'clean', 'infected', 'scan_unavailable', 'failed')",
+            name="scan_status_valid",
+        ),
+        CheckConstraint("page_count IS NULL OR page_count >= 1", name="page_count_positive"),
         Index("ix_documents_firm_client", "firm_id", "client_id", "period_id"),
     )
 
@@ -418,6 +427,20 @@ class Document(UUIDPrimaryKeyMixin, CreatedAtMixin, Base):
         default="registered",
         server_default=text("'registered'"),
     )
+    document_category: Mapped[str] = mapped_column(
+        String(40),
+        nullable=False,
+        default="supporting_evidence",
+        server_default=text("'supporting_evidence'"),
+    )
+    scan_status: Mapped[str] = mapped_column(
+        String(32),
+        nullable=False,
+        default="pending",
+        server_default=text("'pending'"),
+    )
+    scan_detail: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    page_count: Mapped[int | None] = mapped_column(Integer, nullable=True)
     deleted_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True
     )

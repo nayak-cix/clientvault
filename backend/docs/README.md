@@ -1,6 +1,6 @@
-# ClientVault Backend Documentation (Phases 1–4)
+# ClientVault Backend Documentation (Phases 1–5)
 
-This directory contains the Phase 1 database, Phase 2 backend foundation, Phase 3 IAM/security, and Phase 4 core financial-close API documentation for ClientVault. All documents describe the actual implemented codebase, migrations, and tests under `backend/`.
+This directory contains the Phase 1 database, Phase 2 backend foundation, Phase 3 IAM/security, Phase 4 core financial-close API, and Phase 5 AI document intelligence documentation for ClientVault. All documents describe the actual implemented codebase, migrations, and tests under `backend/`.
 
 ## Phase 1 — Database Foundation
 
@@ -51,3 +51,22 @@ This directory contains the Phase 1 database, Phase 2 backend foundation, Phase 
 36. [Phase 4 STRIDE Threat Model](./36-phase4-stride-threat-model.md) — Threat analysis for financial tampering, IDOR, concurrent races, storage disclosure, and privilege escalation.
 37. [Phase 4 Migration and Rollback](./37-phase4-migration-and-rollback.md) — Alembic revision `20261212_0004` upgrade/downgrade guide and recovery notes.
 38. [Phase 4 Test Inventory and Results](./38-phase4-test-inventory-and-results.md) — Complete 50/50 Phase 1–4 acceptance suite inventory and verified PostgreSQL 15.18 counts.
+
+## Phase 5 — AI Processing & Document Intelligence
+
+39. [AI Architecture](./39-phase5-ai-architecture.md) — Modular AI subsystem boundaries, local-first adapters, and strict non-autonomous financial guardrails.
+40. [Document Ingestion Security](./40-phase5-document-ingestion-security.md) — Streaming binary upload, signature verification, archive-bomb protection, opaque storage, and fail-closed ClamAV gating.
+41. [OCR Abstraction](./41-phase5-ocr-abstraction.md) — Provider-independent OCR contract, text/PDF/XLSX readers, and scanned-image capability boundaries.
+42. [Financial Extraction Schemas](./42-phase5-extraction-schemas.md) — Typed Pydantic v2 `Decimal` extraction models for invoices, bank statements, receipts, and payroll.
+43. [Validation & Confidence Methodology](./43-phase5-validation-and-confidence.md) — Deterministic arithmetic/continuity rules and 5-axis non-calibrated confidence routing.
+44. [Evidence Provenance](./44-phase5-evidence-provenance.md) — Page/snippet/bounding-box provenance tables and PostgreSQL append-only immutability triggers.
+45. [Human Review Workflow](./45-phase5-human-review-workflow.md) — Append-only correction history, frozen AI snapshots, and separation-of-duties approvals.
+46. [Exception Intelligence](./46-phase5-exception-intelligence.md) — Deterministic rules vs. isolated probabilistic hypotheses and `InvestigationRecord` integration.
+47. [Reconciliation Assistance](./47-phase5-reconciliation-assistance.md) — Deterministic-first and configurable fuzzy match candidate scoring without ledger auto-mutation.
+48. [Model Orchestration](./48-phase5-model-orchestration.md) — `ModelProvider` adapters (Disabled, Ollama, opt-in External HTTPS), timeouts, retries, and health checks.
+49. [Prompt-Injection Threat Model](./49-phase5-prompt-injection-threat-model.md) — Delimiter isolation, injection signal detection, tool/SQL blocking, and SSRF controls.
+50. [Background Processing](./50-phase5-background-processing.md) — PostgreSQL `background_jobs` queueing, idempotency keys, savepoint failure rollback, and retries.
+51. [Data Retention & Privacy](./51-phase5-data-retention-and-privacy.md) — `FORCE RLS` across Phase 5 tables, append-only provenance guarantees, and migration `20261212_0005` rollback.
+52. [Phase 5 API Reference](./52-phase5-api-reference.md) — `/api/v1/documents/upload` and `/api/v1/ai/*` endpoints, permissions, and conventions.
+53. [Evaluation Dataset & Results](./53-phase5-evaluation-dataset-and-results.md) — Curated 5-document / 22-field synthetic benchmark (`Precision=1.0`, `Recall=1.0`, `F1=1.0`, `Validation=1.0`).
+54. [Phase 5 Test Inventory & Results](./54-phase5-test-inventory-and-results.md) — Complete 57/57 Phase 1–5 acceptance suite counts and live vs. mocked verification status.

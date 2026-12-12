@@ -1,0 +1,216 @@
+"""Secure document storage adapter, binary signature verification, and antivirus gate."""
+
+from __future__ import annotations
+
+import hashlib
+import os
+import shutil
+import subprocess
+import tempfile
+import uuid
+import zipfile
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Protocol
+
+from app.core.exceptions import PolicyViolationError, ValidationError
+
+_MAX_ZIP_EXPANSION_RATIO = 50
+_MAX_ZIP_ENTRIES = 250
+
+
+@dataclass(frozen=True)
+class AntivirusScanResult:
+    """Outcome of scanning an uploaded file prior to AI processing."""
+
+    status: str  # clean | infected | scan_unavailable | failed
+    detail: str
+    engine_name: str
+
+
+class AntivirusScanner(Protocol):
+    """Pluggable antivirus scanning boundary."""
+
+    def scan_file(self, path: Path, *, timeout_seconds: float = 15.0) -> AntivirusScanResult: ...
+
+
+class ClamAVScanner:
+    """ClamAV CLI (`clamscan`) adapter enforcing fail-closed behavior when unavailable."""
+
+    def __init__(self, binary_path: str | None = None, db_dir: str = "/var/lib/clamav") -> None:
+        self._binary = binary_path or shutil.which("clamscan")
+        self._db_dir = Path(db_dir)
+
+    def scan_file(self, path: Path, *, timeout_seconds: float = 15.0) -> AntivirusScanResult:
+        if not self._binary or not Path(self._binary).exists():
+            return AntivirusScanResult(
+                status="scan_unavailable",
+                detail="Antivirus binary (clamscan) is not installed; unscanned files cannot enter AI processing",
+                engine_name="clamav",
+            )
+        if not self._db_dir.exists() or not any(self._db_dir.glob("*.c*d")):
+            return AntivirusScanResult(
+                status="scan_unavailable",
+                detail="ClamAV signature database is missing; unscanned files cannot enter AI processing",
+                engine_name="clamav",
+            )
+        try:
+            proc = subprocess.run(
+                [self._binary, "--no-summary", "--infected", str(path)],
+                capture_output=True,
+                text=True,
+                timeout=timeout_seconds,
+                check=False,
+            )
+        except (subprocess.TimeoutExpired, OSError) as exc:
+            return AntivirusScanResult(
+                status="failed",
+                detail=f"Antivirus scan execution failed ({type(exc).__name__})",
+                engine_name="clamav",
+            )
+
+        if proc.returncode == 0:
+            return AntivirusScanResult(
+                status="clean",
+                detail="ClamAV scan passed with zero threats detected",
+                engine_name="clamav",
+            )
+        if proc.returncode == 1:
+            return AntivirusScanResult(
+                status="infected",
+                detail="Malware signature detected during ClamAV scan",
+                engine_name="clamav",
+            )
+        return AntivirusScanResult(
+            status="failed",
+            detail=f"ClamAV returned exit code {proc.returncode}",
+            engine_name="clamav",
+        )
+
+
+def detect_mime_from_signature(head: bytes, declared_mime: str, filename: str) -> str:
+    """Verify file magic-byte signatures against declared MIME type to reject spoofing."""
+    ext = Path(filename.lower()).suffix
+    if head.startswith(b"%PDF-"):
+        detected = "application/pdf"
+    elif head.startswith(b"\x89PNG\r\n\x1a\n"):
+        detected = "image/png"
+    elif head.startswith(b"\xff\xd8\xff"):
+        detected = "image/jpeg"
+    elif head.startswith(b"PK\x03\x04"):
+        # ZIP-based OOXML spreadsheets (.xlsx)
+        detected = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+    else:
+        # Executable / script / polyglot rejection
+        if head.startswith((b"MZ", b"\x7fELF", b"#!")):
+            raise PolicyViolationError("Executable or script binaries are prohibited")
+        if b"\x00" in head[:512]:
+            raise ValidationError("Unrecognized binary file signature for declared text/document type")
+        if declared_mime == "application/json" or ext == ".json":
+            detected = "application/json"
+        elif declared_mime == "text/csv" or ext == ".csv":
+            detected = "text/csv"
+        else:
+            detected = "text/plain"
+
+    # Cross-check declared MIME matches signature class
+    if detected != declared_mime:
+        text_variants = {"text/plain", "text/csv", "application/json"}
+        if not (detected in text_variants and declared_mime in text_variants):
+            raise ValidationError(
+                f"File binary signature '{detected}' does not match declared Content-Type '{declared_mime}'"
+            )
+    return detected
+
+
+def validate_zip_container_safety(path: Path, *, max_uncompressed_bytes: int) -> None:
+    """Guard XLSX ZIP containers against archive bombs and nested path traversal."""
+    if not zipfile.is_zipfile(path):
+        raise ValidationError("Invalid OOXML XLSX archive container")
+    total_uncompressed = 0
+    with zipfile.ZipFile(path, "r") as zf:
+        infos = zf.infolist()
+        if len(infos) > _MAX_ZIP_ENTRIES:
+            raise ValidationError("XLSX archive exceeds permitted entry count")
+        for info in infos:
+            if ".." in info.filename or info.filename.startswith(("/", "\\")):
+                raise PolicyViolationError("Archive entry contains unsafe path traversal")
+            total_uncompressed += info.file_size
+            if total_uncompressed > max_uncompressed_bytes:
+                raise ValidationError("Archive bomb guard triggered: uncompressed size limit exceeded")
+            if info.compress_size > 0 and (info.file_size / info.compress_size) > _MAX_ZIP_EXPANSION_RATIO:
+                raise ValidationError("Archive bomb guard triggered: excessive compression ratio")
+
+
+class StorageAdapter(Protocol):
+    """Tenant-scoped opaque binary storage adapter."""
+
+    def allocate_key(self, *, firm_id: uuid.UUID, client_id: uuid.UUID) -> str: ...
+
+    def resolve_path(self, storage_key: str) -> Path: ...
+
+    def read_bytes(self, storage_key: str, *, max_bytes: int) -> bytes: ...
+
+    def delete_object(self, storage_key: str) -> None: ...
+
+
+class LocalFilesystemStorageAdapter:
+    """Local filesystem storage enforcing containment within the configured root directory."""
+
+    def __init__(self, base_path: str | Path) -> None:
+        self._root = Path(base_path).resolve()
+        self._root.mkdir(parents=True, exist_ok=True)
+
+    @property
+    def root(self) -> Path:
+        return self._root
+
+    def allocate_key(self, *, firm_id: uuid.UUID, client_id: uuid.UUID) -> str:
+        return f"firms/{firm_id}/clients/{client_id}/{uuid.uuid4()}"
+
+    def resolve_path(self, storage_key: str) -> Path:
+        if ".." in storage_key or storage_key.startswith(("/", "\\")) or "\x00" in storage_key:
+            raise PolicyViolationError("Invalid opaque storage key")
+        target = (self._root / storage_key).resolve()
+        if not target.is_relative_to(self._root):
+            raise PolicyViolationError("Storage key escaped configured root directory")
+        return target
+
+    def create_staging_file(self) -> Path:
+        staging_dir = self._root / ".staging"
+        staging_dir.mkdir(parents=True, exist_ok=True)
+        fd, tmp_name = tempfile.mkstemp(prefix="upload_", dir=str(staging_dir))
+        os.close(fd)
+        return Path(tmp_name)
+
+    def commit_staging_file(self, staging_path: Path, storage_key: str) -> Path:
+        dest = self.resolve_path(storage_key)
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        os.replace(staging_path, dest)
+        os.chmod(dest, 0o600)
+        return dest
+
+    def read_bytes(self, storage_key: str, *, max_bytes: int) -> bytes:
+        path = self.resolve_path(storage_key)
+        if not path.exists():
+            raise FileNotFoundError(f"Stored document missing for key")
+        size = path.stat().st_size
+        if size > max_bytes:
+            raise ValidationError("Stored file exceeds bounded read size")
+        return path.read_bytes()
+
+    def delete_object(self, storage_key: str) -> None:
+        path = self.resolve_path(storage_key)
+        if path.exists():
+            path.unlink()
+
+
+def compute_file_sha256(path: Path) -> str:
+    h = hashlib.sha256()
+    with path.open("rb") as f:
+        while True:
+            chunk = f.read(65536)
+            if not chunk:
+                break
+            h.update(chunk)
+    return h.hexdigest()

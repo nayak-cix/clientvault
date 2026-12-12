@@ -36,9 +36,16 @@ class _BodyLimitExceeded(Exception):
 class RequestContextMiddleware:
     """ASGI middleware enforcing request/correlation IDs, body limits, and security headers."""
 
-    def __init__(self, app: ASGIApp, *, max_body_bytes: int = 1_048_576) -> None:
+    def __init__(
+        self,
+        app: ASGIApp,
+        *,
+        max_body_bytes: int = 1_048_576,
+        max_upload_body_bytes: int = 52_428_800,
+    ) -> None:
         self.app = app
         self.max_body_bytes = max_body_bytes
+        self.max_upload_body_bytes = max_upload_body_bytes
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         if scope["type"] != "http":
@@ -68,6 +75,12 @@ class RequestContextMiddleware:
         start = time.perf_counter()
         response_status = status.HTTP_500_INTERNAL_SERVER_ERROR
 
+        effective_max_bytes = (
+            self.max_upload_body_bytes
+            if request.url.path.endswith("/documents/upload")
+            else self.max_body_bytes
+        )
+
         # Fast-reject declared oversized Content-Length before reading body
         content_length_raw = request.headers.get("content-length")
         if content_length_raw is not None:
@@ -89,12 +102,12 @@ class RequestContextMiddleware:
                 )
                 reset_log_context(tokens)
                 return
-            if content_length > self.max_body_bytes:
+            if content_length > effective_max_bytes:
                 resp = JSONResponse(
                     status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
                     content=build_error_payload(
                         code="payload_too_large",
-                        message=f"Request payload exceeds maximum limit of {self.max_body_bytes} bytes",
+                        message=f"Request payload exceeds maximum limit of {effective_max_bytes} bytes",
                         request=request,
                     ),
                 )
@@ -112,7 +125,7 @@ class RequestContextMiddleware:
             if message["type"] == "http.request":
                 chunk = message.get("body", b"")
                 bytes_seen += len(chunk)
-                if bytes_seen > self.max_body_bytes:
+                if bytes_seen > effective_max_bytes:
                     raise _BodyLimitExceeded()
             return message
 
@@ -143,7 +156,7 @@ class RequestContextMiddleware:
                 status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
                 content=build_error_payload(
                     code="payload_too_large",
-                    message=f"Request payload exceeds maximum limit of {self.max_body_bytes} bytes",
+                    message=f"Request payload exceeds maximum limit of {effective_max_bytes} bytes",
                     request=request,
                 ),
             )

@@ -2,12 +2,15 @@
 
 from .container import (
     AppContainer,
+    get_ai_document_service,
+    get_ai_intelligence_service,
     get_app_settings,
     get_auth_service,
     get_authorization_service,
     get_client_service,
     get_container,
     get_current_auth,
+    get_document_ingestion_service,
     get_document_service,
     get_exception_service,
     get_filter_params,
@@ -26,12 +29,15 @@ from .container import (
 
 __all__ = [
     "AppContainer",
+    "get_ai_document_service",
+    "get_ai_intelligence_service",
     "get_app_settings",
     "get_auth_service",
     "get_authorization_service",
     "get_client_service",
     "get_container",
     "get_current_auth",
+    "get_document_ingestion_service",
     "get_document_service",
     "get_exception_service",
     "get_filter_params",

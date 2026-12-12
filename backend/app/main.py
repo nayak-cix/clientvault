@@ -11,6 +11,9 @@ from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy import Engine
 from sqlalchemy.orm import Session, sessionmaker
 
+from app.ai.models_adapter import ModelProvider, build_model_provider
+from app.ai.ocr import DeterministicPdfAndTextOcrProvider, OcrProvider
+from app.ai.storage import AntivirusScanner, ClamAVScanner, LocalFilesystemStorageAdapter
 from app.api.dependencies.container import AppContainer
 from app.api.v1.router import v1_router
 from app.core.config import AppSettings, get_settings
@@ -37,6 +40,10 @@ def create_app(
     engine_override: Engine | None = None,
     redis_manager_override: RedisManager | None = None,
     email_provider_override: EmailNotificationProvider | None = None,
+    storage_override: LocalFilesystemStorageAdapter | None = None,
+    av_scanner_override: AntivirusScanner | None = None,
+    ocr_provider_override: OcrProvider | None = None,
+    model_provider_override: ModelProvider | None = None,
 ) -> FastAPI:
     """Create and configure a ClientVault FastAPI application instance."""
     resolved_settings = settings or get_settings()
@@ -121,6 +128,12 @@ def create_app(
             secret_box=secret_box,
             issuer_name=resolved_settings.mfa_issuer_name,
         )
+        storage_adapter = storage_override or LocalFilesystemStorageAdapter(
+            resolved_settings.evidence_base_path
+        )
+        av_scanner = av_scanner_override or ClamAVScanner()
+        ocr_provider = ocr_provider_override or DeterministicPdfAndTextOcrProvider()
+        model_provider = model_provider_override or build_model_provider(resolved_settings)
 
         app.state.container = AppContainer(
             settings=resolved_settings,
@@ -134,6 +147,10 @@ def create_app(
             rate_limiter=rate_limiter,
             email_provider=email_provider,
             totp_service=totp_service,
+            storage_adapter=storage_adapter,
+            av_scanner=av_scanner,
+            ocr_provider=ocr_provider,
+            model_provider=model_provider,
         )
         logger.info("ClientVault backend started (env=%s)", resolved_settings.env)
 
@@ -168,6 +185,7 @@ def create_app(
     app.add_middleware(
         RequestContextMiddleware,
         max_body_bytes=resolved_settings.max_request_body_bytes,
+        max_upload_body_bytes=resolved_settings.max_document_upload_bytes,
     )
     if resolved_settings.cors_origins:
         app.add_middleware(

@@ -95,6 +95,27 @@ class AppSettings(BaseSettings):
     evidence_base_path: str = "./storage/evidence"
     backup_dir: str = "./storage/backups"
     encryption_key_id: str = "local-dev-kms-key-v1"
+    max_document_upload_bytes: int = Field(default=52_428_800, ge=1024, le=52_428_800)
+    max_document_pages: int = Field(default=200, ge=1, le=1000)
+    av_scan_enabled: bool = True
+    av_timeout_seconds: float = Field(default=30.0, ge=1.0, le=120.0)
+
+    # Phase 5 AI Processing, OCR & Model Orchestration
+    ocr_provider: Literal["auto", "pdf_text", "pdftoppm", "disabled"] = "auto"
+    ocr_timeout_seconds: float = Field(default=30.0, ge=1.0, le=300.0)
+    ocr_confidence_review_threshold: float = Field(default=0.80, ge=0.0, le=1.0)
+    ai_provider: Literal["disabled", "ollama", "openai_compatible"] = "disabled"
+    ai_allow_external_provider: bool = False
+    ollama_base_url: str = Field(default="http://127.0.0.1:11434", max_length=255)
+    external_ai_base_url: str | None = Field(default=None, max_length=255)
+    external_ai_api_key: SecretStr | None = None
+    ai_extraction_model: str = Field(default="qwen2.5:7b-instruct", min_length=1, max_length=128)
+    ai_analysis_model: str = Field(default="qwen2.5:7b-instruct", min_length=1, max_length=128)
+    ai_request_timeout_seconds: float = Field(default=30.0, ge=1.0, le=300.0)
+    ai_max_retries: int = Field(default=2, ge=0, le=5)
+    ai_extraction_confidence_review_threshold: float = Field(default=0.85, ge=0.0, le=1.0)
+    ai_reconciliation_fuzzy_enabled: bool = True
+    ai_reconciliation_fuzzy_threshold: float = Field(default=0.72, ge=0.0, le=1.0)
 
     # Phase 3 IAM: Argon2id, Sessions, MFA, and Abuse Protection
     argon2_time_cost: int = Field(default=3, ge=1, le=20)
@@ -202,6 +223,11 @@ class AppSettings(BaseSettings):
         if self.job_max_backoff_seconds < self.job_base_backoff_seconds:
             raise ValueError(
                 "job_max_backoff_seconds must be >= job_base_backoff_seconds"
+            )
+
+        if self.ai_provider == "openai_compatible" and not self.ai_allow_external_provider:
+            raise ValueError(
+                "CLIENTVAULT_AI_ALLOW_EXTERNAL_PROVIDER=true is required for external AI providers"
             )
 
         if self.redis_required and self.redis_url is None:

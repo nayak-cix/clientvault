@@ -9,6 +9,13 @@ from .accounting import (
     LedgerEntry,
     Transaction,
 )
+from .ai import (
+    AiAnalysisResult,
+    DocumentOcrResult,
+    ExtractedField,
+    ExtractionCorrection,
+    ExtractionRun,
+)
 from .governance import (
     AuditEvent,
     BackgroundJob,
@@ -73,4 +80,9 @@ __all__ = [
     "UserMfaConfig",
     "UserMfaRecoveryCode",
     "SecurityEvent",
+    "DocumentOcrResult",
+    "ExtractionRun",
+    "ExtractedField",
+    "ExtractionCorrection",
+    "AiAnalysisResult",
 ]

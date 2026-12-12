@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from fastapi import APIRouter
 
+from .ai import router as ai_router
 from .auth import router as auth_router
 from .clients import router as clients_router
 from .documents import router as documents_router
@@ -24,3 +25,4 @@ v1_router.include_router(transactions_router)
 v1_router.include_router(documents_router)
 v1_router.include_router(exceptions_router)
 v1_router.include_router(reconciliations_router)
+v1_router.include_router(ai_router)

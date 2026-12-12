@@ -11,6 +11,9 @@ from fastapi import Depends, Query, Request
 from sqlalchemy import Engine
 from sqlalchemy.orm import Session, sessionmaker
 
+from app.ai.models_adapter import ModelProvider
+from app.ai.ocr import OcrProvider
+from app.ai.storage import AntivirusScanner, LocalFilesystemStorageAdapter
 from app.core.config import AppSettings
 from app.core.exceptions import ServiceUnavailableError
 from app.db.session import tenant_session
@@ -21,9 +24,12 @@ from app.security.mfa import TotpService
 from app.security.notifications import EmailNotificationProvider
 from app.security.passwords import PasswordHasherService
 from app.security.rate_limit import RateLimiter
+from app.services.ai_document_service import AiDocumentService
+from app.services.ai_intelligence_service import AiIntelligenceService
 from app.services.auth_service import AuthContext, AuthService
 from app.services.authorization_service import AuthorizationService
 from app.services.client_service import ClientService
+from app.services.document_ingestion_service import DocumentIngestionService
 from app.services.document_service import DocumentService
 from app.services.exception_service import ExceptionService
 from app.services.health_service import HealthService
@@ -52,6 +58,10 @@ class AppContainer:
     rate_limiter: RateLimiter
     email_provider: EmailNotificationProvider
     totp_service: TotpService
+    storage_adapter: LocalFilesystemStorageAdapter
+    av_scanner: AntivirusScanner
+    ocr_provider: OcrProvider
+    model_provider: ModelProvider
 
 
 def get_container(request: Request) -> AppContainer:
@@ -179,6 +189,47 @@ def get_reconciliation_service(
     if container.session_factory is None:
         raise ServiceUnavailableError("Database session factory is not initialized")
     return ReconciliationService(session_factory=container.session_factory)
+
+
+def get_document_ingestion_service(
+    container: AppContainer = Depends(get_container),
+) -> DocumentIngestionService:
+    if container.session_factory is None:
+        raise ServiceUnavailableError("Database session factory is not initialized")
+    return DocumentIngestionService(
+        session_factory=container.session_factory,
+        settings=container.settings,
+        storage=container.storage_adapter,
+        av_scanner=container.av_scanner,
+    )
+
+
+def get_ai_document_service(
+    container: AppContainer = Depends(get_container),
+) -> AiDocumentService:
+    if container.session_factory is None or container.job_dispatcher is None:
+        raise ServiceUnavailableError("Database session factory is not initialized")
+    return AiDocumentService(
+        session_factory=container.session_factory,
+        settings=container.settings,
+        storage=container.storage_adapter,
+        ocr_provider=container.ocr_provider,
+        model_provider=container.model_provider,
+        job_dispatcher=container.job_dispatcher,
+    )
+
+
+def get_ai_intelligence_service(
+    container: AppContainer = Depends(get_container),
+) -> AiIntelligenceService:
+    if container.session_factory is None:
+        raise ServiceUnavailableError("Database session factory is not initialized")
+    return AiIntelligenceService(
+        session_factory=container.session_factory,
+        settings=container.settings,
+        ocr_provider=container.ocr_provider,
+        model_provider=container.model_provider,
+    )
 
 
 def _authenticate_request(
