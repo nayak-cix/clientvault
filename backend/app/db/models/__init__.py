@@ -13,6 +13,7 @@ from .governance import (
     AuditEvent,
     BackgroundJob,
     DeletionRecord,
+    IdempotencyRecord,
     RetentionPolicy,
     SystemConfiguration,
 )
@@ -65,6 +66,7 @@ __all__ = [
     "SystemConfiguration",
     "RetentionPolicy",
     "DeletionRecord",
+    "IdempotencyRecord",
     "UserSession",
     "FirmInvitation",
     "UserAuthToken",

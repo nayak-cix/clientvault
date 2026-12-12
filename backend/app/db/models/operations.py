@@ -381,6 +381,10 @@ class Document(UUIDPrimaryKeyMixin, CreatedAtMixin, Base):
             "sha256_digest ~ '^[0-9a-f]{64}$'",
             name="sha256_hex_valid",
         ),
+        CheckConstraint(
+            "processing_status IN ('registered', 'validated', 'archived')",
+            name="processing_status_valid",
+        ),
         Index("ix_documents_firm_client", "firm_id", "client_id", "period_id"),
     )
 
@@ -408,6 +412,12 @@ class Document(UUIDPrimaryKeyMixin, CreatedAtMixin, Base):
         UUID(as_uuid=True), nullable=True
     )
     legal_hold: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    processing_status: Mapped[str] = mapped_column(
+        String(32),
+        nullable=False,
+        default="registered",
+        server_default=text("'registered'"),
+    )
     deleted_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True
     )
@@ -443,13 +453,19 @@ class EvidenceLink(UUIDPrimaryKeyMixin, CreatedAtMixin, Base):
             name="fk_evlink_inv",
         ),
         ForeignKeyConstraint(
+            ["firm_id", "transaction_id"],
+            ["transactions.firm_id", "transactions.id"],
+            ondelete="RESTRICT",
+            name="fk_evlink_tx",
+        ),
+        ForeignKeyConstraint(
             ["firm_id", "linked_by_membership_id"],
             ["firm_memberships.firm_id", "firm_memberships.id"],
             ondelete="RESTRICT",
             name="fk_evlink_actor",
         ),
         CheckConstraint(
-            "exception_id IS NOT NULL OR reconciliation_match_id IS NOT NULL OR investigation_record_id IS NOT NULL",
+            "exception_id IS NOT NULL OR reconciliation_match_id IS NOT NULL OR investigation_record_id IS NOT NULL OR transaction_id IS NOT NULL",
             name="target_required",
         ),
         Index("ix_evlink_firm_doc", "firm_id", "document_id"),
@@ -464,6 +480,9 @@ class EvidenceLink(UUIDPrimaryKeyMixin, CreatedAtMixin, Base):
         UUID(as_uuid=True), nullable=True
     )
     investigation_record_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), nullable=True
+    )
+    transaction_id: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True), nullable=True
     )
     linked_by_membership_id: Mapped[uuid.UUID] = mapped_column(

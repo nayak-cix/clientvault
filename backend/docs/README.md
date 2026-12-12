@@ -1,6 +1,6 @@
-# ClientVault Backend Documentation (Phases 1–3)
+# ClientVault Backend Documentation (Phases 1–4)
 
-This directory contains the Phase 1 database, Phase 2 backend foundation, and Phase 3 IAM/security documentation for ClientVault. All documents describe the actual implemented codebase, migrations, and tests under `backend/`.
+This directory contains the Phase 1 database, Phase 2 backend foundation, Phase 3 IAM/security, and Phase 4 core financial-close API documentation for ClientVault. All documents describe the actual implemented codebase, migrations, and tests under `backend/`.
 
 ## Phase 1 — Database Foundation
 
@@ -35,3 +35,19 @@ This directory contains the Phase 1 database, Phase 2 backend foundation, and Ph
 23. [Authentication Threat Model](./23-authentication-threat-model.md) — STRIDE threat analysis covering brute force, fixation, CSRF, MFA bypass, escalation, and concurrency races.
 24. [Phase 3 Security Review](./24-phase3-security-review.md) — Verified IAM security controls, key management notes, and Phase 4+ boundaries.
 25. [Phase 3 Test Inventory and Results](./25-phase3-test-inventory-and-results.md) — Phase 3 test inventory and full Phase 1 + Phase 2 + Phase 3 acceptance gate results.
+
+## Phase 4 — Core Business APIs
+
+26. [Domain Architecture](./26-phase4-domain-architecture.md) — Modular Phase 4 router/schema/service/repository boundaries across Clients, Periods, Transactions, Documents, Exceptions, and Reconciliations.
+27. [Domain Entity Mapping](./27-phase4-entity-mapping.md) — Mapping of Domains A–F onto Phase 1 schema plus targeted migration `20261212_0004` (`idempotency_records`, `documents.processing_status`, `evidence_links.transaction_id`).
+28. [Phase 4 API Reference](./28-phase4-api-reference.md) — Complete `/api/v1/` endpoint inventory, HTTP conventions, pagination, filtering, and response envelopes.
+29. [Authorization Matrix](./29-phase4-authorization-matrix.md) — Deny-by-default RBAC matrix across seeded system roles and 14 Phase 1 permissions enforced at router and service boundaries.
+30. [Financial Lifecycle and States](./30-phase4-lifecycle-and-states.md) — Explicit state machines for clients, periods, transactions, documents, exceptions, and reconciliation runs.
+31. [Transaction Integrity and Idempotency](./31-phase4-transaction-integrity-and-idempotency.md) — `NUMERIC(18,4)` `Decimal` precision, ISO-4217 checks, ACID boundaries, 24h idempotency registry, and `FOR UPDATE` / optimistic locking.
+32. [Document and Evidence Security](./32-phase4-document-evidence-security.md) — Filename traversal/MIME/size validation, opaque storage references, response sanitization, and tenant-safe evidence linking.
+33. [Exception Management Workflow](./33-phase4-exception-workflow.md) — Exception triage, ownership assignment, note logging, separation-of-duties transitions, and chronological activity history.
+34. [Reconciliation Foundation](./34-phase4-reconciliation-foundation.md) — Reconciliation run and recorded match workflow APIs with honest capability boundaries.
+35. [Phase 4 Tenant Isolation Review](./35-phase4-tenant-isolation-review.md) — `FORCE ROW LEVEL SECURITY` on `idempotency_records`, `tenant_session()` isolation, composite FKs, and cross-firm denial.
+36. [Phase 4 STRIDE Threat Model](./36-phase4-stride-threat-model.md) — Threat analysis for financial tampering, IDOR, concurrent races, storage disclosure, and privilege escalation.
+37. [Phase 4 Migration and Rollback](./37-phase4-migration-and-rollback.md) — Alembic revision `20261212_0004` upgrade/downgrade guide and recovery notes.
+38. [Phase 4 Test Inventory and Results](./38-phase4-test-inventory-and-results.md) — Complete 50/50 Phase 1–4 acceptance suite inventory and verified PostgreSQL 15.18 counts.

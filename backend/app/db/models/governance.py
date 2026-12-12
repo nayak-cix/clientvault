@@ -21,7 +21,7 @@ from sqlalchemy import (
 from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
-from ..base import Base, TimestampMixin, UUIDPrimaryKeyMixin, utc_now
+from ..base import Base, CreatedAtMixin, TimestampMixin, UUIDPrimaryKeyMixin, utc_now
 
 
 class AuditEvent(UUIDPrimaryKeyMixin, Base):
@@ -246,3 +246,34 @@ class DeletionRecord(UUIDPrimaryKeyMixin, TimestampMixin, Base):
         DateTime(timezone=True), nullable=True
     )
     notes: Mapped[str | None] = mapped_column(Text, nullable=True)
+
+
+class IdempotencyRecord(UUIDPrimaryKeyMixin, CreatedAtMixin, Base):
+    """Tenant-scoped API write idempotency registry with payload hash conflict checks."""
+
+    __tablename__ = "idempotency_records"
+    __table_args__ = (
+        UniqueConstraint(
+            "firm_id",
+            "operation",
+            "idempotency_key",
+            name="firm_operation_key",
+        ),
+        CheckConstraint("request_hash ~ '^[0-9a-f]{64}$'", name="request_hash_sha256"),
+        CheckConstraint("status_code >= 100 AND status_code < 600", name="status_code_valid"),
+        Index("ix_idempotency_firm_expires", "firm_id", "expires_at"),
+    )
+
+    firm_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("firms.id", ondelete="RESTRICT"),
+        nullable=False,
+    )
+    operation: Mapped[str] = mapped_column(String(80), nullable=False)
+    idempotency_key: Mapped[str] = mapped_column(String(160), nullable=False)
+    request_hash: Mapped[str] = mapped_column(String(64), nullable=False)
+    resource_type: Mapped[str] = mapped_column(String(64), nullable=False)
+    resource_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
+    status_code: Mapped[int] = mapped_column(Integer, nullable=False)
+    response_payload: Mapped[dict] = mapped_column(JSONB, nullable=False)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)

@@ -23,9 +23,15 @@ from app.security.passwords import PasswordHasherService
 from app.security.rate_limit import RateLimiter
 from app.services.auth_service import AuthContext, AuthService
 from app.services.authorization_service import AuthorizationService
+from app.services.client_service import ClientService
+from app.services.document_service import DocumentService
+from app.services.exception_service import ExceptionService
 from app.services.health_service import HealthService
 from app.services.mfa_service import MfaService
+from app.services.period_service import PeriodService
+from app.services.reconciliation_service import ReconciliationService
 from app.services.system_service import SystemService
+from app.services.transaction_service import TransactionService
 from app.workers.jobs import BackgroundJobDispatcher
 
 _STATE_CHANGING_METHODS = frozenset({"POST", "PUT", "PATCH", "DELETE"})
@@ -125,6 +131,56 @@ def get_authorization_service(
     )
 
 
+def get_client_service(
+    container: AppContainer = Depends(get_container),
+) -> ClientService:
+    if container.session_factory is None:
+        raise ServiceUnavailableError("Database session factory is not initialized")
+    return ClientService(session_factory=container.session_factory)
+
+
+def get_period_service(
+    container: AppContainer = Depends(get_container),
+) -> PeriodService:
+    if container.session_factory is None:
+        raise ServiceUnavailableError("Database session factory is not initialized")
+    return PeriodService(session_factory=container.session_factory)
+
+
+def get_transaction_service(
+    container: AppContainer = Depends(get_container),
+) -> TransactionService:
+    if container.session_factory is None:
+        raise ServiceUnavailableError("Database session factory is not initialized")
+    return TransactionService(session_factory=container.session_factory)
+
+
+def get_document_service(
+    container: AppContainer = Depends(get_container),
+) -> DocumentService:
+    if container.session_factory is None:
+        raise ServiceUnavailableError("Database session factory is not initialized")
+    return DocumentService(
+        session_factory=container.session_factory, settings=container.settings
+    )
+
+
+def get_exception_service(
+    container: AppContainer = Depends(get_container),
+) -> ExceptionService:
+    if container.session_factory is None:
+        raise ServiceUnavailableError("Database session factory is not initialized")
+    return ExceptionService(session_factory=container.session_factory)
+
+
+def get_reconciliation_service(
+    container: AppContainer = Depends(get_container),
+) -> ReconciliationService:
+    if container.session_factory is None:
+        raise ServiceUnavailableError("Database session factory is not initialized")
+    return ReconciliationService(session_factory=container.session_factory)
+
+
 def _authenticate_request(
     request: Request,
     *,
@@ -178,6 +234,18 @@ def require_permission(permission: str) -> Callable[..., AuthContext]:
         ctx: AuthContext = Depends(get_current_auth),
     ) -> AuthContext:
         AuthorizationService.authorize(ctx, required_permission=permission)
+        return ctx
+
+    return _dependency
+
+
+def require_any_permission(*permissions: str) -> Callable[..., AuthContext]:
+    """Dependency factory enforcing deny-by-default firm context & any-of permission checks."""
+
+    def _dependency(
+        ctx: AuthContext = Depends(get_current_auth),
+    ) -> AuthContext:
+        AuthorizationService.authorize_any(ctx, required_permissions=permissions)
         return ctx
 
     return _dependency

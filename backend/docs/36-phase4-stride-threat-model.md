@@ -1,0 +1,10 @@
+# ClientVault Phase 4 — STRIDE Threat Model
+
+| Category | Threat | Control Implemented in Phase 4 | Residual / Future Scope |
+| :--- | :--- | :--- | :--- |
+| **Spoofing** | Supplying foreign `firm_id` or another client's UUIDs to act across tenants | `firm_id` forbidden in write payloads; derived solely from `AuthContext.active_firm_id`; cross-client checks + `FORCE RLS` | External webhook/ERP signatures deferred |
+| **Tampering** | Mutating posted transactions, closed periods, resolved exceptions, or stale concurrent writes | Draft-only `PATCH` on `imported` tx; Phase 1 immutability triggers (`cv_enforce_financial_immutability`, `cv_enforce_exception_transition`, `cv_enforce_period_transition`); `FOR UPDATE` + optimistic `version` locking | Automated signed bank-feed verification deferred |
+| **Repudiation** | Disputing period closure, transaction posting, reconciliation completion, or exception approval | All mutating Phase 4 services append tamper-evident hash-chained rows into `audit_events` inside the same ACID commit | Long-term external WORM SIEM shipping operational in deployment |
+| **Information Disclosure** | Leaking `storage_key`, filesystem paths, KMS key IDs, or cross-firm financial records | `DocumentResponse` strips storage/KMS fields; RLS returns `404`; global `exceptions.py` strips stack traces and SQL text | Object-storage presigned download URLs deferred |
+| **Denial of Service** | Duplicate retries, oversized uploads, unindexed full scans, floating-point rounding drift | Bounded pagination (`page_size`), `byte_size <= 50 MiB`, query column sort allowlists, 24h `Idempotency-Key` registry, `Decimal` `NUMERIC(18,4)` | Per-endpoint business write rate limiting uses Phase 3 network/global limits; finer per-firm write quotas can be tuned later |
+| **Elevation of Privilege** | Preparer closing periods, posting GL entries, or self-assigning partner approvals | Dual-layer RBAC: FastAPI router dependencies + service-boundary `AuthorizationService.authorize()`; separation of `investigate`, `assign`, `review`, `approve`, `close:signoff`, `adjustments:approve` | Custom per-firm RBAC UI administration deferred |

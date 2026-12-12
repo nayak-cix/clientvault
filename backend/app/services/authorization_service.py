@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import uuid
 from datetime import datetime, timedelta, timezone
+from typing import Sequence
 
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, sessionmaker
@@ -69,6 +70,20 @@ class AuthorizationService:
         if required_permission is not None and required_permission not in ctx.permissions:
             raise AuthorizationError(
                 f"Missing required permission '{required_permission}'"
+            )
+
+    @staticmethod
+    def authorize_any(
+        ctx: AuthContext,
+        *,
+        required_permissions: Sequence[str],
+        target_firm_id: uuid.UUID | None = None,
+    ) -> None:
+        """Deny-by-default authorization requiring at least one allowed permission."""
+        AuthorizationService.authorize(ctx, target_firm_id=target_firm_id)
+        if not any(perm in ctx.permissions for perm in required_permissions):
+            raise AuthorizationError(
+                "Missing required permission for this operation"
             )
 
     def _assert_no_privilege_escalation(
