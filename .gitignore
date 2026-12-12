@@ -1,0 +1,34 @@
+# Environment and secret files
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.crt
+*.p12
+
+# Python virtual environments and caches
+backend/.venv/
+.venv/
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.coverage
+htmlcov/
+
+# Local storage, backups, and database dumps
+storage/
+backend/storage/
+*.dump
+*.sql.bak
+
+# Node.js / Next.js build artifacts
+node_modules/
+.next/
+out/
+tsconfig.tsbuildinfo
+
+# OS / editor artifacts
+.DS_Store
+Thumbs.db

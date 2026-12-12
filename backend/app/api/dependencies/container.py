@@ -1,0 +1,215 @@
+"""Application dependency container and explicit FastAPI DI providers."""
+
+from __future__ import annotations
+
+import uuid
+from contextlib import contextmanager
+from dataclasses import dataclass
+from typing import Callable, Iterator
+
+from fastapi import Depends, Query, Request
+from sqlalchemy import Engine
+from sqlalchemy.orm import Session, sessionmaker
+
+from app.core.config import AppSettings
+from app.core.exceptions import ServiceUnavailableError
+from app.db.session import tenant_session
+from app.integrations.redis_client import RedisManager, TypedCache
+from app.observability.metrics import ObservabilityRegistry
+from app.schemas.common import FilterParams, PaginationParams, SortOrder
+from app.security.mfa import TotpService
+from app.security.notifications import EmailNotificationProvider
+from app.security.passwords import PasswordHasherService
+from app.security.rate_limit import RateLimiter
+from app.services.auth_service import AuthContext, AuthService
+from app.services.authorization_service import AuthorizationService
+from app.services.health_service import HealthService
+from app.services.mfa_service import MfaService
+from app.services.system_service import SystemService
+from app.workers.jobs import BackgroundJobDispatcher
+
+_STATE_CHANGING_METHODS = frozenset({"POST", "PUT", "PATCH", "DELETE"})
+
+
+@dataclass(frozen=True)
+class AppContainer:
+    """Explicit runtime dependency container stored on app.state.container."""
+
+    settings: AppSettings
+    engine: Engine | None
+    session_factory: sessionmaker[Session] | None
+    redis_manager: RedisManager
+    cache: TypedCache
+    job_dispatcher: BackgroundJobDispatcher | None
+    observability: ObservabilityRegistry
+    password_hasher: PasswordHasherService
+    rate_limiter: RateLimiter
+    email_provider: EmailNotificationProvider
+    totp_service: TotpService
+
+
+def get_container(request: Request) -> AppContainer:
+    """Retrieve initialized AppContainer from FastAPI application state."""
+    container: AppContainer | None = getattr(request.app.state, "container", None)
+    if container is None:
+        raise ServiceUnavailableError("Application dependency container is not initialized")
+    return container
+
+
+def get_app_settings(
+    container: AppContainer = Depends(get_container),
+) -> AppSettings:
+    """Provide validated AppSettings."""
+    return container.settings
+
+
+def get_health_service(
+    container: AppContainer = Depends(get_container),
+) -> HealthService:
+    """Construct HealthService with explicit engine, Redis, settings, and metrics."""
+    return HealthService(
+        engine=container.engine,
+        redis_manager=container.redis_manager,
+        settings=container.settings,
+        observability=container.observability,
+    )
+
+
+def get_system_service(
+    settings: AppSettings = Depends(get_app_settings),
+) -> SystemService:
+    """Construct SystemService for API contract metadata."""
+    return SystemService(settings=settings)
+
+
+def get_auth_service(
+    container: AppContainer = Depends(get_container),
+) -> AuthService:
+    if container.session_factory is None:
+        raise ServiceUnavailableError("Database session factory is not initialized")
+    return AuthService(
+        session_factory=container.session_factory,
+        settings=container.settings,
+        password_hasher=container.password_hasher,
+        rate_limiter=container.rate_limiter,
+        email_provider=container.email_provider,
+    )
+
+
+def get_mfa_service(
+    container: AppContainer = Depends(get_container),
+    auth_service: AuthService = Depends(get_auth_service),
+) -> MfaService:
+    if container.session_factory is None:
+        raise ServiceUnavailableError("Database session factory is not initialized")
+    return MfaService(
+        session_factory=container.session_factory,
+        settings=container.settings,
+        totp_service=container.totp_service,
+        password_hasher=container.password_hasher,
+        rate_limiter=container.rate_limiter,
+        auth_service=auth_service,
+    )
+
+
+def get_authorization_service(
+    container: AppContainer = Depends(get_container),
+) -> AuthorizationService:
+    if container.session_factory is None:
+        raise ServiceUnavailableError("Database session factory is not initialized")
+    return AuthorizationService(
+        session_factory=container.session_factory,
+        settings=container.settings,
+        password_hasher=container.password_hasher,
+        email_provider=container.email_provider,
+    )
+
+
+def _authenticate_request(
+    request: Request,
+    *,
+    auth_service: AuthService,
+    settings: AppSettings,
+    allow_mfa_pending: bool,
+) -> AuthContext:
+    raw_session = request.cookies.get(settings.session_cookie_name)
+    require_csrf = request.method.upper() in _STATE_CHANGING_METHODS
+    csrf_header = request.headers.get("X-CSRF-Token")
+    return auth_service.authenticate_session(
+        raw_session_token=raw_session,
+        require_csrf=require_csrf,
+        provided_csrf_token=csrf_header,
+        allow_mfa_pending=allow_mfa_pending,
+    )
+
+
+def get_current_auth(
+    request: Request,
+    auth_service: AuthService = Depends(get_auth_service),
+    settings: AppSettings = Depends(get_app_settings),
+) -> AuthContext:
+    """Require a fully authenticated (non-MFA-pending) session and valid CSRF token."""
+    return _authenticate_request(
+        request,
+        auth_service=auth_service,
+        settings=settings,
+        allow_mfa_pending=False,
+    )
+
+
+def get_mfa_challenge_auth(
+    request: Request,
+    auth_service: AuthService = Depends(get_auth_service),
+    settings: AppSettings = Depends(get_app_settings),
+) -> AuthContext:
+    """Allow active or MFA-pending sessions strictly for MFA challenge completion / logout."""
+    return _authenticate_request(
+        request,
+        auth_service=auth_service,
+        settings=settings,
+        allow_mfa_pending=True,
+    )
+
+
+def require_permission(permission: str) -> Callable[..., AuthContext]:
+    """Dependency factory enforcing deny-by-default firm context & permission checks."""
+
+    def _dependency(
+        ctx: AuthContext = Depends(get_current_auth),
+    ) -> AuthContext:
+        AuthorizationService.authorize(ctx, required_permission=permission)
+        return ctx
+
+    return _dependency
+
+
+@contextmanager
+def open_tenant_db_session(
+    container: AppContainer, firm_id: uuid.UUID
+) -> Iterator[Session]:
+    """Open a tenant-isolated ACID transaction using Phase 1 tenant_session().
+
+    Phase 3 authenticated route dependencies must derive firm_id exclusively from
+    verified membership/session claims and pass it through this single boundary.
+    """
+    if container.session_factory is None:
+        raise ServiceUnavailableError("Database session factory is not initialized")
+    with tenant_session(container.session_factory, firm_id) as session:
+        yield session
+
+
+def get_pagination_params(
+    page: int = Query(default=1, ge=1, le=10_000, description="1-based page number"),
+    page_size: int = Query(default=25, ge=1, le=100, description="Items per page (max 100)"),
+) -> PaginationParams:
+    """Standardized pagination query dependency."""
+    return PaginationParams(page=page, page_size=page_size)
+
+
+def get_filter_params(
+    sort_by: str = Query(default="created_at", min_length=1, max_length=64),
+    sort_order: SortOrder = Query(default="desc"),
+    search: str | None = Query(default=None, max_length=120),
+) -> FilterParams:
+    """Standardized filtering and sorting query dependency."""
+    return FilterParams(sort_by=sort_by, sort_order=sort_order, search=search)
