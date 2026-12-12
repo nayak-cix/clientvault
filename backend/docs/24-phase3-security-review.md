@@ -12,9 +12,12 @@
    - `FORCE ROW LEVEL SECURITY` preserved across all Phase 1 tables and extended to `firm_invitations` and `role_permissions`.
    - Pre-firm membership discovery uses transaction-local `app.current_user_id` (`user_scoped_session`) and invitation acceptance uses transaction-local `app.current_invitation_token_hash` (`invitation_token_session`); both GUCs are reset on pool `checkin`.
    - `security_events` protected by `trg_security_events_immutable` (`BEFORE UPDATE OR DELETE`) and `SELECT`/`INSERT`-only grants for `clientvault_app`.
-3. **Abuse & Rate-Limit Posture**:
-   - Login, password reset, MFA enrollment confirmation, and MFA verification/recovery are rate-limited.
-   - `AppSettings` requires `CLIENTVAULT_REDIS_URL` in `staging`/`production` when `rate_limit_require_redis_in_prod=True`, preventing silent fallback to single-process in-memory limits in multi-worker deployments.
+3. **Abuse, Proxy Trust & Rate-Limit Posture (Phase 3.1 Hardened)**:
+   - `HybridRateLimiter` uses an atomic Redis Lua `EVAL` script (`INCR` + `EXPIRE` + self-healing `TTL` check) so rate-limit keys cannot remain persistent without expiry and concurrent requests cannot race past limits.
+   - `AppSettings` requires `CLIENTVAULT_REDIS_URL` in `staging`/`production` when `rate_limit_require_redis_in_prod=True`, and `HybridRateLimiter` fails closed (`503 ServiceUnavailableError`) whenever `redis_required=True` or in `staging`/`production` if Redis errors occur.
+   - MFA endpoints enforce user-scoped `mfa:enroll_init`, `mfa:enroll`, shared `mfa:verify` (`/verify`, `/recover`, `/disable`), and cross-endpoint `mfa:aggregate` quotas.
+   - Client IP extraction (`backend/app/security/network.py`) ignores `X-Forwarded-For` unless `request.client.host` is inside `CLIENTVAULT_TRUSTED_PROXY_CIDRS` (default `[]`), validates every hop, walks right-to-left, and rejects malformed forwarded headers. Operators deploying behind nginx/ALB must configure only exact proxy CIDRs (never `0.0.0.0/0`).
+   - Session expiration (`idle_expires_at`, `absolute_expires_at`, `remember_me` TTLs) persists `revoked_at` + `revocation_reason='expired'` atomically before rejecting requests.
 4. **Git & Secret Hygiene**:
    - Repository initialized with `.gitignore` excluding `.env`, `.env.*`, `backend/.venv/`, `*.dump`, `*.key`, `*.pem`, `storage/`, and build artifacts.
 

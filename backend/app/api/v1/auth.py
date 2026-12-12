@@ -17,6 +17,7 @@ from app.api.dependencies import (
 )
 from app.core.config import AppSettings
 from app.core.exceptions import NotFoundError
+from app.security.network import extract_client_ip
 from app.schemas.auth import (
     AcceptInvitationRequest,
     ActionStatusResponse,
@@ -106,7 +107,7 @@ def login(
     auth_service: AuthService = Depends(get_auth_service),
     settings: AppSettings = Depends(get_app_settings),
 ) -> ApiEnvelope[AuthSessionResponse]:
-    client_ip = request.client.host if request.client else None
+    client_ip = extract_client_ip(request, settings.parsed_trusted_proxies())
     user_agent = request.headers.get("User-Agent")
     outcome = auth_service.login(
         email=payload.email,
@@ -241,8 +242,9 @@ def request_password_reset(
     payload: PasswordResetRequest,
     request: Request,
     auth_service: AuthService = Depends(get_auth_service),
+    settings: AppSettings = Depends(get_app_settings),
 ) -> ApiEnvelope[ActionStatusResponse]:
-    client_ip = request.client.host if request.client else None
+    client_ip = extract_client_ip(request, settings.parsed_trusted_proxies())
     auth_service.request_password_reset(email=payload.email, client_ip=client_ip)
     return ApiEnvelope(
         data=ActionStatusResponse(

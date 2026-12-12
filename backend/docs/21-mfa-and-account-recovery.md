@@ -15,7 +15,12 @@ ClientVault Phase 3 implements **RFC 6238 TOTP (6-digit, 30-second interval)** a
 - `POST /api/v1/auth/mfa/verify` validates the 6-digit code (`±1` time-step drift window) while rejecting any step `<= last_verified_step` to prevent same-window TOTP replay. On success, the session token and CSRF token are rotated and `mfa_verified` becomes `TRUE`.
 - `POST /api/v1/auth/mfa/recover` atomically consumes one unused recovery code (`WHERE used_at IS NULL AND revoked_at IS NULL`) and rotates the session.
 - `POST /api/v1/auth/mfa/disable` requires both `current_password` and a valid `totp_code`, revokes all remaining recovery codes, and disables MFA.
-- All MFA confirmation, challenge, recovery, and disablement attempts are rate-limited (`CLIENTVAULT_MFA_MAX_ATTEMPTS_PER_WINDOW`, bucketed separately for `enroll` vs `verify`) and recorded in `security_events` and firm `audit_events`.
+- All MFA operations are rate-limited per authenticated user identity (`backend/app/services/mfa_service.py`), using independent scoped quotas plus a shared aggregate cap to prevent endpoint-switching abuse:
+  - `POST /api/v1/auth/mfa/enroll` (`begin_enrollment`): enforces `mfa:enroll_init:{user_id}` (`CLIENTVAULT_MFA_ENROLL_INIT_MAX_ATTEMPTS_PER_WINDOW`, default `5`) to prevent repeated TOTP secret regeneration.
+  - `POST /api/v1/auth/mfa/enroll/confirm` (`confirm_enrollment`): enforces `mfa:enroll:{user_id}` (`CLIENTVAULT_MFA_MAX_ATTEMPTS_PER_WINDOW`, default `5`).
+  - `POST /api/v1/auth/mfa/verify`, `/mfa/recover`, and `/mfa/disable`: share a single `mfa:verify:{user_id}` bucket (`CLIENTVAULT_MFA_MAX_ATTEMPTS_PER_WINDOW`) so alternating between TOTP codes, recovery codes, and disablement cannot bypass challenge limits.
+  - All five MFA operations also consume `mfa:aggregate:{user_id}` (`CLIENTVAULT_MFA_AGGREGATE_MAX_ATTEMPTS_PER_WINDOW`, defaulting to `enroll_init + verify` limits) to block cross-endpoint aggregate abuse.
+  - Events are recorded in `security_events` and firm `audit_events`.
 
 ## 2. Deferred MFA Extensions
 

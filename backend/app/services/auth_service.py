@@ -189,64 +189,64 @@ class AuthService:
                         severity="low",
                         ip_hash=ip_digest,
                     )
-                    raise AuthenticationError("Invalid credentials or account unavailable")
-
-                user_id = user.id
-                user_email = user.email
-                user_full_name = user.full_name
-                mfa_enabled = user.mfa_enabled
-
-                # Check temporary lockout before verifying password
-                if user.locked_until is not None and user.locked_until > now:
-                    self._hasher.verify_dummy(password)
-                    AuditService.record_security_event(
-                        session,
-                        event_type="auth.login_blocked_locked",
-                        severity="medium",
-                        user_id=user.id,
-                        ip_hash=ip_digest,
-                    )
-                    raise AuthenticationError("Invalid credentials or account unavailable")
-
-                pw_valid = self._hasher.verify_password(password, user.password_hash)
-                if not pw_valid:
-                    user.failed_login_attempts += 1
-                    if user.failed_login_attempts >= self._settings.login_max_attempts_per_account:
-                        user.locked_until = now + timedelta(
-                            minutes=self._settings.account_lockout_minutes
-                        )
-                        failure_event = "auth.account_locked_bruteforce"
-                    AuditService.record_security_event(
-                        session,
-                        event_type=failure_event,
-                        severity="medium" if user.locked_until else "low",
-                        user_id=user.id,
-                        ip_hash=ip_digest,
-                        details={"failed_attempts": user.failed_login_attempts},
-                    )
-                    auth_ok = False
-                elif (
-                    user.status != "active"
-                    or user.email_verified_at is None
-                    or user.suspended_at is not None
-                    or user.deactivated_at is not None
-                ):
-                    AuditService.record_security_event(
-                        session,
-                        event_type="auth.login_inactive_or_unverified",
-                        severity="low",
-                        user_id=user.id,
-                        ip_hash=ip_digest,
-                        details={"status": user.status, "verified": user.email_verified_at is not None},
-                    )
                     auth_ok = False
                 else:
-                    auth_ok = True
-                    user.failed_login_attempts = 0
-                    user.locked_until = None
-                    user.last_login_at = now
-                    if self._hasher.needs_rehash(user.password_hash):
-                        user.password_hash = self._hasher.hash_password(password)
+                    user_id = user.id
+                    user_email = user.email
+                    user_full_name = user.full_name
+                    mfa_enabled = user.mfa_enabled
+
+                    # Check temporary lockout before verifying password
+                    if user.locked_until is not None and user.locked_until > now:
+                        self._hasher.verify_dummy(password)
+                        AuditService.record_security_event(
+                            session,
+                            event_type="auth.login_blocked_locked",
+                            severity="medium",
+                            user_id=user.id,
+                            ip_hash=ip_digest,
+                        )
+                        auth_ok = False
+                    else:
+                        pw_valid = self._hasher.verify_password(password, user.password_hash)
+                        if not pw_valid:
+                            user.failed_login_attempts += 1
+                            if user.failed_login_attempts >= self._settings.login_max_attempts_per_account:
+                                user.locked_until = now + timedelta(
+                                    minutes=self._settings.account_lockout_minutes
+                                )
+                                failure_event = "auth.account_locked_bruteforce"
+                            AuditService.record_security_event(
+                                session,
+                                event_type=failure_event,
+                                severity="medium" if user.locked_until else "low",
+                                user_id=user.id,
+                                ip_hash=ip_digest,
+                                details={"failed_attempts": user.failed_login_attempts},
+                            )
+                            auth_ok = False
+                        elif (
+                            user.status != "active"
+                            or user.email_verified_at is None
+                            or user.suspended_at is not None
+                            or user.deactivated_at is not None
+                        ):
+                            AuditService.record_security_event(
+                                session,
+                                event_type="auth.login_inactive_or_unverified",
+                                severity="low",
+                                user_id=user.id,
+                                ip_hash=ip_digest,
+                                details={"status": user.status, "verified": user.email_verified_at is not None},
+                            )
+                            auth_ok = False
+                        else:
+                            auth_ok = True
+                            user.failed_login_attempts = 0
+                            user.locked_until = None
+                            user.last_login_at = now
+                            if self._hasher.needs_rehash(user.password_hash):
+                                user.password_hash = self._hasher.hash_password(password)
         finally:
             session.close()
 
@@ -376,33 +376,35 @@ class AuthService:
         token_digest = hash_token(raw_session_token)
         now = datetime.now(timezone.utc)
 
+        pending_error: Exception | None = None
+        ctx_base: dict | None = None
         session = self._session_factory()
         try:
             with session.begin():
                 us = SessionRepository.get_by_token_hash(session, token_digest)
                 if us is None or us.revoked_at is not None:
-                    raise AuthenticationError("Invalid or revoked session")
-
-                if us.absolute_expires_at <= now or us.idle_expires_at <= now:
+                    pending_error = AuthenticationError("Invalid or revoked session")
+                elif us.absolute_expires_at <= now or us.idle_expires_at <= now:
                     us.revoked_at = now
                     us.revocation_reason = "expired"
-                    raise AuthenticationError("Session has expired")
-
-                user = UserRepository.get_by_id(session, us.user_id)
-                if (
-                    user is None
-                    or user.status != "active"
-                    or user.email_verified_at is None
-                    or user.suspended_at is not None
-                    or user.deactivated_at is not None
-                ):
-                    us.revoked_at = now
-                    us.revocation_reason = "account_inactive"
-                    raise AuthenticationError("Account is inactive")
-
-                if require_csrf:
-                    if not provided_csrf_token or not constant_time_equals(
-                        hash_token(provided_csrf_token), us.csrf_token_hash
+                    pending_error = AuthenticationError("Session has expired")
+                else:
+                    user = UserRepository.get_by_id(session, us.user_id)
+                    if (
+                        user is None
+                        or user.status != "active"
+                        or user.email_verified_at is None
+                        or user.suspended_at is not None
+                        or user.deactivated_at is not None
+                    ):
+                        us.revoked_at = now
+                        us.revocation_reason = "account_inactive"
+                        pending_error = AuthenticationError("Account is inactive")
+                    elif require_csrf and (
+                        not provided_csrf_token
+                        or not constant_time_equals(
+                            hash_token(provided_csrf_token), us.csrf_token_hash
+                        )
                     ):
                         AuditService.record_security_event(
                             session,
@@ -411,35 +413,40 @@ class AuthService:
                             user_id=user.id,
                             firm_id=us.active_firm_id,
                         )
-                        raise PolicyViolationError("Invalid or missing CSRF token")
+                        pending_error = PolicyViolationError("Invalid or missing CSRF token")
+                    elif us.mfa_pending and not allow_mfa_pending:
+                        pending_error = AuthenticationError(
+                            "Multi-factor authentication verification is required"
+                        )
+                    else:
+                        # Slide idle expiration on valid active requests
+                        if not us.mfa_pending:
+                            new_idle = now + timedelta(
+                                minutes=self._settings.session_idle_timeout_minutes
+                            )
+                            us.idle_expires_at = min(new_idle, us.absolute_expires_at)
+                            us.last_seen_at = now
 
-                if us.mfa_pending and not allow_mfa_pending:
-                    raise AuthenticationError("Multi-factor authentication verification is required")
-
-                # Slide idle expiration on valid active requests
-                if not us.mfa_pending:
-                    new_idle = now + timedelta(
-                        minutes=self._settings.session_idle_timeout_minutes
-                    )
-                    us.idle_expires_at = min(new_idle, us.absolute_expires_at)
-                    us.last_seen_at = now
-
-                ctx_base = {
-                    "session_id": us.id,
-                    "user_id": user.id,
-                    "email": user.email,
-                    "full_name": user.full_name,
-                    "user_status": user.status,
-                    "email_verified": user.email_verified_at is not None,
-                    "mfa_enabled": user.mfa_enabled,
-                    "mfa_verified": us.mfa_verified,
-                    "mfa_pending": us.mfa_pending,
-                    "active_firm_id": us.active_firm_id,
-                    "active_membership_id": us.active_membership_id,
-                    "csrf_token_hash": us.csrf_token_hash,
-                }
+                        ctx_base = {
+                            "session_id": us.id,
+                            "user_id": user.id,
+                            "email": user.email,
+                            "full_name": user.full_name,
+                            "user_status": user.status,
+                            "email_verified": user.email_verified_at is not None,
+                            "mfa_enabled": user.mfa_enabled,
+                            "mfa_verified": us.mfa_verified,
+                            "mfa_pending": us.mfa_pending,
+                            "active_firm_id": us.active_firm_id,
+                            "active_membership_id": us.active_membership_id,
+                            "csrf_token_hash": us.csrf_token_hash,
+                        }
         finally:
             session.close()
+
+        if pending_error is not None:
+            raise pending_error
+        assert ctx_base is not None
 
         active_role_code: str | None = None
         permissions: frozenset[str] = frozenset()

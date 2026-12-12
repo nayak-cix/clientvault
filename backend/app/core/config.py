@@ -9,6 +9,7 @@ from pydantic import AliasChoices, Field, SecretStr, field_validator, model_vali
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from app.db.config import DatabaseSettings
+from app.security.network import IPNetwork, parse_trusted_proxy_cidrs
 
 EnvironmentName = Literal["development", "test", "staging", "production"]
 LogLevelName = Literal["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"]
@@ -121,8 +122,11 @@ class AppSettings(BaseSettings):
     account_lockout_minutes: int = Field(default=15, ge=1, le=1440)
     reset_max_attempts_per_window: int = Field(default=5, ge=2, le=50)
     mfa_max_attempts_per_window: int = Field(default=5, ge=2, le=20)
+    mfa_enroll_init_max_attempts_per_window: int = Field(default=5, ge=2, le=20)
+    mfa_aggregate_max_attempts_per_window: int | None = Field(default=None, ge=3, le=50)
     rate_limit_require_redis_in_prod: bool = True
     compromised_password_check_enabled: bool = False
+    trusted_proxy_cidrs: list[str] = Field(default_factory=list)
 
     @field_validator("api_prefix")
     @classmethod
@@ -178,8 +182,23 @@ class AppSettings(BaseSettings):
             raise ValueError("redis_url must use 'redis://' or 'rediss://' scheme")
         return SecretStr(raw)
 
+    @field_validator("trusted_proxy_cidrs")
+    @classmethod
+    def _validate_trusted_proxy_cidrs(cls, cidrs: list[str]) -> list[str]:
+        cleaned = [item.strip() for item in cidrs if item.strip()]
+        parse_trusted_proxy_cidrs(cleaned)
+        return cleaned
+
     @model_validator(mode="after")
     def _validate_environment_invariants(self) -> AppSettings:
+        if (
+            self.mfa_aggregate_max_attempts_per_window is not None
+            and self.mfa_aggregate_max_attempts_per_window
+            < max(self.mfa_max_attempts_per_window, self.mfa_enroll_init_max_attempts_per_window)
+        ):
+            raise ValueError(
+                "mfa_aggregate_max_attempts_per_window must be >= individual MFA attempt limits"
+            )
         if self.job_max_backoff_seconds < self.job_base_backoff_seconds:
             raise ValueError(
                 "job_max_backoff_seconds must be >= job_base_backoff_seconds"
@@ -257,6 +276,16 @@ class AppSettings(BaseSettings):
             encryption_key_id=self.encryption_key_id,
         )
 
+    def effective_mfa_aggregate_limit(self) -> int:
+        """Return aggregate MFA attempt budget across enrollment and verification endpoints."""
+        if self.mfa_aggregate_max_attempts_per_window is not None:
+            return self.mfa_aggregate_max_attempts_per_window
+        return self.mfa_max_attempts_per_window + self.mfa_enroll_init_max_attempts_per_window
+
+    def parsed_trusted_proxies(self) -> tuple[IPNetwork, ...]:
+        """Return validated IPv4/IPv6 network objects for trusted reverse proxies."""
+        return parse_trusted_proxy_cidrs(self.trusted_proxy_cidrs)
+
     def safe_summary(self) -> dict[str, Any]:
         """Return non-sensitive configuration metadata safe for internal diagnostics."""
         return {
@@ -270,6 +299,7 @@ class AppSettings(BaseSettings):
             "redis_configured": self.redis_url is not None,
             "redis_required": self.redis_required,
             "evidence_storage_backend": self.evidence_storage_backend,
+            "trusted_proxy_count": len(self.trusted_proxy_cidrs),
         }
 
 

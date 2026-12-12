@@ -55,20 +55,46 @@ class MfaService:
         self._rate_limiter = rate_limiter
         self._auth_service = auth_service
 
-    def _enforce_mfa_rate_limit(self, user_id: uuid.UUID, *, scope: str = "verify") -> None:
-        decision = self._rate_limiter.check_and_consume(
-            bucket=f"mfa:{scope}:{user_id}",
-            limit=self._settings.mfa_max_attempts_per_window,
-            window_seconds=self._settings.auth_rate_limit_window_seconds,
+    def _enforce_mfa_rate_limit(
+        self,
+        user_id: uuid.UUID,
+        *,
+        scope: str = "verify",
+        limit: int | None = None,
+    ) -> None:
+        window = self._settings.auth_rate_limit_window_seconds
+        scoped_limit = (
+            limit if limit is not None else self._settings.mfa_max_attempts_per_window
         )
-        if not decision.allowed:
+        scoped_decision = self._rate_limiter.check_and_consume(
+            bucket=f"mfa:{scope}:{user_id}",
+            limit=scoped_limit,
+            window_seconds=window,
+        )
+        if not scoped_decision.allowed:
             raise RateLimitExceededError(
-                "Too many MFA verification attempts; please retry later",
-                retry_after_seconds=decision.retry_after_seconds,
+                "Too many MFA attempts; please retry later",
+                retry_after_seconds=scoped_decision.retry_after_seconds,
+            )
+
+        agg_decision = self._rate_limiter.check_and_consume(
+            bucket=f"mfa:aggregate:{user_id}",
+            limit=self._settings.effective_mfa_aggregate_limit(),
+            window_seconds=window,
+        )
+        if not agg_decision.allowed:
+            raise RateLimitExceededError(
+                "Too many MFA attempts across MFA operations; please retry later",
+                retry_after_seconds=agg_decision.retry_after_seconds,
             )
 
     def begin_enrollment(self, ctx: AuthContext) -> MfaEnrollmentInit:
         """Generate encrypted pending TOTP secret; MFA remains inactive until confirmed."""
+        self._enforce_mfa_rate_limit(
+            ctx.user_id,
+            scope="enroll_init",
+            limit=self._settings.mfa_enroll_init_max_attempts_per_window,
+        )
         secret = self._totp.generate_secret()
         encrypted = self._totp.encrypt_secret(secret, user_id=str(ctx.user_id))
         uri = self._totp.provisioning_uri(secret=secret, account_email=ctx.email)

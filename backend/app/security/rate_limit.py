@@ -1,4 +1,4 @@
-"""Distributed (Redis) and local sliding-window rate limiting with explicit fail policy."""
+"""Distributed (atomic Redis Lua) and local sliding-window rate limiting."""
 
 from __future__ import annotations
 
@@ -15,6 +15,22 @@ from app.core.exceptions import ServiceUnavailableError
 from app.integrations.redis_client import RedisManager
 
 logger = logging.getLogger("clientvault.rate_limit")
+
+# Atomic increment + conditional/self-healing TTL script.
+# Guarantees expiry is set on first increment and prevents unbounded persistent keys.
+_ATOMIC_RATE_LIMIT_LUA = """
+local current = redis.call('INCR', KEYS[1])
+if current == 1 then
+    redis.call('EXPIRE', KEYS[1], tonumber(ARGV[1]))
+else
+    local ttl = redis.call('TTL', KEYS[1])
+    if ttl < 0 then
+        redis.call('EXPIRE', KEYS[1], tonumber(ARGV[1]))
+    end
+end
+local ttl = redis.call('TTL', KEYS[1])
+return {current, ttl}
+"""
 
 
 @dataclass(frozen=True)
@@ -78,7 +94,7 @@ class InMemoryRateLimiter:
 
 
 class HybridRateLimiter:
-    """Uses Redis when configured; fails closed in production if required Redis is down."""
+    """Uses atomic Redis Lua rate limiting when configured; never silently bypasses in prod."""
 
     def __init__(
         self,
@@ -95,6 +111,11 @@ class HybridRateLimiter:
     def _redis_key(self, bucket: str) -> str:
         return f"cv:v1:rl:{bucket}"
 
+    def _must_fail_closed(self) -> bool:
+        if self._redis_manager.required:
+            return True
+        return self._env in ("staging", "production") and self._require_redis_in_prod
+
     def check_and_consume(
         self,
         *,
@@ -102,44 +123,58 @@ class HybridRateLimiter:
         limit: int,
         window_seconds: int,
     ) -> RateLimitDecision:
+        if limit < 1 or window_seconds < 1:
+            raise ValueError("limit and window_seconds must be >= 1")
+
         if self._redis_manager.is_configured:
             client = self._redis_manager.client
             if client is None:
-                self._redis_manager.connect()
-                client = self._redis_manager.client
-            if client is not None:
                 try:
-                    key = self._redis_key(bucket)
-                    # Atomic increment + TTL using Redis pipeline if supported
-                    if hasattr(client, "incr") and hasattr(client, "expire"):
-                        count = int(client.incr(key))
-                        if count == 1:
-                            client.expire(key, window_seconds)
-                        if count > limit:
-                            ttl_fn = getattr(client, "ttl", None)
-                            ttl = int(ttl_fn(key)) if callable(ttl_fn) else window_seconds
-                            return RateLimitDecision(
-                                allowed=False,
-                                remaining=0,
-                                retry_after_seconds=max(1, ttl),
-                            )
-                        return RateLimitDecision(
-                            allowed=True,
-                            remaining=max(0, limit - count),
-                            retry_after_seconds=0,
-                        )
+                    self._redis_manager.connect()
                 except (RedisError, OSError, TimeoutError) as exc:
                     logger.error(
-                        "Redis rate limiter failed (%s); env=%s",
+                        "Redis rate limiter connect failed (%s); env=%s",
                         type(exc).__name__,
                         self._env,
                     )
-                    if self._env in ("staging", "production") and self._require_redis_in_prod:
+                    if self._must_fail_closed():
+                        raise ServiceUnavailableError(
+                            "Authentication rate limiting service is temporarily unavailable"
+                        ) from exc
+                client = self._redis_manager.client
+
+            if client is not None:
+                try:
+                    key = self._redis_key(bucket)
+                    eval_fn = getattr(client, "eval", None)
+                    if not callable(eval_fn):
+                        raise RedisError("Redis client does not support atomic Lua eval")
+                    raw_res = eval_fn(_ATOMIC_RATE_LIMIT_LUA, 1, key, window_seconds)
+                    count = int(raw_res[0])
+                    ttl = int(raw_res[1])
+                    if count > limit:
+                        return RateLimitDecision(
+                            allowed=False,
+                            remaining=0,
+                            retry_after_seconds=max(1, ttl if ttl > 0 else window_seconds),
+                        )
+                    return RateLimitDecision(
+                        allowed=True,
+                        remaining=max(0, limit - count),
+                        retry_after_seconds=0,
+                    )
+                except (RedisError, OSError, TimeoutError, ValueError, TypeError, IndexError) as exc:
+                    logger.error(
+                        "Redis atomic rate limiter failed (%s); env=%s",
+                        type(exc).__name__,
+                        self._env,
+                    )
+                    if self._must_fail_closed():
                         raise ServiceUnavailableError(
                             "Authentication rate limiting service is temporarily unavailable"
                         ) from exc
 
-        if self._env in ("staging", "production") and self._require_redis_in_prod:
+        if self._must_fail_closed():
             raise ServiceUnavailableError(
                 "Distributed Redis rate limiting is required in staging/production"
             )
