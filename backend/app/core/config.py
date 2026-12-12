@@ -98,10 +98,13 @@ class AppSettings(BaseSettings):
     max_document_upload_bytes: int = Field(default=52_428_800, ge=1024, le=52_428_800)
     max_document_pages: int = Field(default=200, ge=1, le=1000)
     av_scan_enabled: bool = True
-    av_timeout_seconds: float = Field(default=30.0, ge=1.0, le=120.0)
+    av_timeout_seconds: float = Field(default=60.0, ge=1.0, le=180.0)
+    clamd_socket_path: str | None = Field(default=None, max_length=255)
+    clamd_host: str | None = Field(default=None, max_length=128)
+    clamd_port: int = Field(default=3310, ge=1, le=65535)
 
     # Phase 5 AI Processing, OCR & Model Orchestration
-    ocr_provider: Literal["auto", "pdf_text", "pdftoppm", "disabled"] = "auto"
+    ocr_provider: Literal["auto", "pdf_text", "tesseract", "pdftoppm", "disabled"] = "auto"
     ocr_timeout_seconds: float = Field(default=30.0, ge=1.0, le=300.0)
     ocr_confidence_review_threshold: float = Field(default=0.80, ge=0.0, le=1.0)
     ai_provider: Literal["disabled", "ollama", "openai_compatible"] = "disabled"
@@ -111,7 +114,7 @@ class AppSettings(BaseSettings):
     external_ai_api_key: SecretStr | None = None
     ai_extraction_model: str = Field(default="qwen2.5:7b-instruct", min_length=1, max_length=128)
     ai_analysis_model: str = Field(default="qwen2.5:7b-instruct", min_length=1, max_length=128)
-    ai_request_timeout_seconds: float = Field(default=30.0, ge=1.0, le=300.0)
+    ai_request_timeout_seconds: float = Field(default=60.0, ge=1.0, le=300.0)
     ai_max_retries: int = Field(default=2, ge=0, le=5)
     ai_extraction_confidence_review_threshold: float = Field(default=0.85, ge=0.0, le=1.0)
     ai_reconciliation_fuzzy_enabled: bool = True

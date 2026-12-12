@@ -12,8 +12,17 @@ from sqlalchemy import Engine
 from sqlalchemy.orm import Session, sessionmaker
 
 from app.ai.models_adapter import ModelProvider, build_model_provider
-from app.ai.ocr import DeterministicPdfAndTextOcrProvider, OcrProvider
-from app.ai.storage import AntivirusScanner, ClamAVScanner, LocalFilesystemStorageAdapter
+from app.ai.ocr import (
+    CompositeOcrProvider,
+    DeterministicPdfAndTextOcrProvider,
+    OcrProvider,
+    TesseractOcrProvider,
+)
+from app.ai.storage import (
+    AntivirusScanner,
+    HybridClamAVScanner,
+    LocalFilesystemStorageAdapter,
+)
 from app.api.dependencies.container import AppContainer
 from app.api.v1.router import v1_router
 from app.core.config import AppSettings, get_settings
@@ -131,8 +140,25 @@ def create_app(
         storage_adapter = storage_override or LocalFilesystemStorageAdapter(
             resolved_settings.evidence_base_path
         )
-        av_scanner = av_scanner_override or ClamAVScanner()
-        ocr_provider = ocr_provider_override or DeterministicPdfAndTextOcrProvider()
+        av_scanner = av_scanner_override or HybridClamAVScanner(
+            socket_path=resolved_settings.clamd_socket_path,
+            host=resolved_settings.clamd_host,
+            port=resolved_settings.clamd_port,
+        )
+        if ocr_provider_override is not None:
+            ocr_provider = ocr_provider_override
+        elif resolved_settings.ocr_provider == "tesseract":
+            ocr_provider = TesseractOcrProvider(
+                timeout_seconds=resolved_settings.ocr_timeout_seconds
+            )
+        elif resolved_settings.ocr_provider == "pdf_text":
+            ocr_provider = DeterministicPdfAndTextOcrProvider()
+        else:
+            ocr_provider = CompositeOcrProvider(
+                optical=TesseractOcrProvider(
+                    timeout_seconds=resolved_settings.ocr_timeout_seconds
+                )
+            )
         model_provider = model_provider_override or build_model_provider(resolved_settings)
 
         app.state.container = AppContainer(

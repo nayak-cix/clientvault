@@ -7,6 +7,9 @@ import hashlib
 import io
 import json
 import re
+import shutil
+import subprocess
+import tempfile
 import time
 import zipfile
 from dataclasses import dataclass, field
@@ -295,7 +298,7 @@ class DeterministicPdfAndTextOcrProvider:
                     average_confidence=conf,
                 )
             )
-        elif mime_type in ("image/png", "image/jpeg"):
+        elif mime_type in ("image/png", "image/jpeg", "image/tiff"):
             warnings.append(
                 f"Raster image '{filename}' requires an optical OCR engine (tesseract/paddleocr not installed); image preserved without fabricated text"
             )
@@ -331,3 +334,310 @@ class DeterministicPdfAndTextOcrProvider:
             warnings=warnings,
             processing_ms=elapsed_ms,
         )
+
+
+def _preprocess_image_for_ocr(image_path: Path) -> Path:
+    """Normalize image contrast, grayscale, and resolution when Pillow is available."""
+    try:
+        from PIL import Image, ImageEnhance, ImageFilter, ImageOps  # type: ignore[import-not-found]
+    except ImportError:
+        return image_path
+
+    try:
+        with Image.open(image_path) as img:
+            gray = ImageOps.exif_transpose(img).convert("L")
+            # Normalize low-resolution scans upward cleanly for optical line recognition
+            if gray.width < 1200:
+                scale = min(3.0, 1200.0 / max(1, gray.width))
+                gray = gray.resize((int(gray.width * scale), int(gray.height * scale)))
+            gray = gray.filter(ImageFilter.MedianFilter(size=3))
+            enhanced = ImageEnhance.Contrast(gray).enhance(1.5)
+            out_path = image_path.with_suffix(".pre.png")
+            enhanced.save(out_path, format="PNG")
+            return out_path
+    except Exception:
+        return image_path
+
+
+def parse_tesseract_tsv(tsv_text: str, *, page_number: int) -> OcrPage:
+    """Parse Tesseract `--psm 6 tsv` output into normalized OcrPage, OcrTextBlock, and confidence."""
+    lines_by_num: dict[tuple[int, int, int], list[dict[str, Any]]] = {}
+    reader = csv.DictReader(io.StringIO(tsv_text), delimiter="\t")
+    for row in reader:
+        word = (row.get("text") or "").strip()
+        if not word:
+            continue
+        try:
+            block_num = int(row.get("block_num") or 0)
+            par_num = int(row.get("par_num") or 0)
+            line_num = int(row.get("line_num") or 0)
+            left = int(float(row.get("left") or 0))
+            top = int(float(row.get("top") or 0))
+            width = int(float(row.get("width") or 0))
+            height = int(float(row.get("height") or 0))
+            conf_raw = float(row.get("conf") or -1.0)
+        except ValueError:
+            continue
+        conf = max(0.0, min(1.0, conf_raw / 100.0)) if conf_raw >= 0 else 0.0
+        key = (block_num, par_num, line_num)
+        lines_by_num.setdefault(key, []).append(
+            {
+                "word": word,
+                "left": left,
+                "top": top,
+                "right": left + width,
+                "bottom": top + height,
+                "conf": conf,
+            }
+        )
+
+    blocks: list[OcrTextBlock] = []
+    line_texts: list[str] = []
+    for key in sorted(lines_by_num):
+        items = lines_by_num[key]
+        text = " ".join(it["word"] for it in items)
+        line_texts.append(text)
+        x0 = min(it["left"] for it in items)
+        y0 = min(it["top"] for it in items)
+        x1 = max(it["right"] for it in items)
+        y1 = max(it["bottom"] for it in items)
+        mean_c = sum(it["conf"] for it in items) / len(items)
+        blocks.append(
+            OcrTextBlock(
+                text=text,
+                page_number=page_number,
+                confidence=Decimal(f"{mean_c:.4f}"),
+                bounding_box={"x": x0, "y": y0, "w": max(1, x1 - x0), "h": max(1, y1 - y0)},
+            )
+        )
+
+    raw_text = "\n".join(line_texts)
+    page_conf = (
+        (sum((b.confidence for b in blocks), Decimal("0")) / Decimal(len(blocks))).quantize(
+            Decimal("0.0001")
+        )
+        if blocks
+        else Decimal("0.0000")
+    )
+    return OcrPage(
+        page_number=page_number,
+        raw_text=raw_text,
+        blocks=blocks,
+        tables=[],
+        average_confidence=page_conf,
+    )
+
+
+class TesseractOcrProvider:
+    """Local CPU optical OCR adapter (`tesseract` + `pdftoppm`) supporting scanned images and PDFs.
+
+    Never fabricates text when `tesseract` is missing, times out, or fails; returns explicit
+    warnings and zero/low confidence so affected documents route cleanly to human review.
+    """
+
+    provider_name = "tesseract_ocr"
+    provider_version = "1.0.0"
+
+    def __init__(
+        self,
+        *,
+        tesseract_binary: str | None = None,
+        pdftoppm_binary: str | None = None,
+        timeout_seconds: float = 30.0,
+        dpi: int = 200,
+    ) -> None:
+        self._tesseract = tesseract_binary if tesseract_binary is not None else shutil.which("tesseract")
+        self._pdftoppm = pdftoppm_binary if pdftoppm_binary is not None else shutil.which("pdftoppm")
+        self._timeout_seconds = timeout_seconds
+        self._dpi = dpi
+
+    def extract_document(
+        self,
+        *,
+        content: bytes,
+        mime_type: str,
+        filename: str,
+        max_pages: int = 200,
+    ) -> OcrNormalizedDocument:
+        start = time.perf_counter()
+        warnings: list[str] = []
+        pages: list[OcrPage] = []
+
+        with tempfile.TemporaryDirectory(prefix="cv_ocr_") as tmpdir:
+            tmp = Path(tmpdir)
+            image_paths: list[Path] = []
+
+            if mime_type == "application/pdf":
+                pdf_path = tmp / "input.pdf"
+                pdf_path.write_bytes(content)
+                if not self._pdftoppm or not Path(self._pdftoppm).exists():
+                    warnings.append("pdftoppm binary not installed; cannot rasterize PDF pages for optical OCR")
+                else:
+                    try:
+                        subprocess.run(
+                            [
+                                self._pdftoppm,
+                                "-png",
+                                "-r",
+                                str(self._dpi),
+                                "-l",
+                                str(max_pages),
+                                str(pdf_path),
+                                str(tmp / "page"),
+                            ],
+                            capture_output=True,
+                            text=True,
+                            timeout=self._timeout_seconds,
+                            check=True,
+                        )
+                        image_paths = sorted(tmp.glob("page-*.png"))
+                    except (subprocess.SubprocessError, OSError) as exc:
+                        warnings.append(f"PDF rasterization failed ({type(exc).__name__})")
+            elif mime_type in ("image/png", "image/jpeg", "image/tiff"):
+                ext = ".tiff" if mime_type == "image/tiff" else (".png" if mime_type == "image/png" else ".jpg")
+                img_path = tmp / f"input{ext}"
+                img_path.write_bytes(content)
+                image_paths = [img_path]
+            else:
+                raise ValidationError(f"Unsupported MIME type for Tesseract OCR: '{mime_type}'")
+
+            if not image_paths:
+                pages.append(
+                    OcrPage(
+                        page_number=1,
+                        raw_text="",
+                        blocks=[],
+                        tables=[],
+                        average_confidence=Decimal("0.0000"),
+                    )
+                )
+            elif not self._tesseract or not Path(self._tesseract).exists():
+                warnings.append(
+                    f"Tesseract binary is not installed; {len(image_paths)} page(s) preserved with 0.0000 confidence without fabricated text"
+                )
+                for idx, _ in enumerate(image_paths, start=1):
+                    pages.append(
+                        OcrPage(
+                            page_number=idx,
+                            raw_text="",
+                            blocks=[],
+                            tables=[],
+                            average_confidence=Decimal("0.0000"),
+                        )
+                    )
+            else:
+                for idx, raw_img in enumerate(image_paths, start=1):
+                    pre_img = _preprocess_image_for_ocr(raw_img)
+                    try:
+                        proc = subprocess.run(
+                            [self._tesseract, str(pre_img), "stdout", "--psm", "6", "tsv"],
+                            capture_output=True,
+                            text=True,
+                            timeout=self._timeout_seconds,
+                            check=True,
+                        )
+                        parsed_page = parse_tesseract_tsv(proc.stdout, page_number=idx)
+                        if not parsed_page.raw_text.strip():
+                            warnings.append(f"Tesseract extracted no readable text on page {idx}")
+                        pages.append(parsed_page)
+                    except (subprocess.TimeoutExpired, subprocess.CalledProcessError, OSError) as exc:
+                        warnings.append(f"Tesseract OCR failed on page {idx} ({type(exc).__name__})")
+                        pages.append(
+                            OcrPage(
+                                page_number=idx,
+                                raw_text="",
+                                blocks=[],
+                                tables=[],
+                                average_confidence=Decimal("0.0000"),
+                            )
+                        )
+
+        combined_text = "\n\n".join(p.raw_text for p in pages if p.raw_text).strip()
+        avg_conf = (
+            sum((p.average_confidence for p in pages), Decimal("0")) / Decimal(len(pages))
+            if pages
+            else Decimal("0.0000")
+        ).quantize(Decimal("0.0001"))
+        elapsed_ms = int((time.perf_counter() - start) * 1000)
+
+        return OcrNormalizedDocument(
+            provider_name=self.provider_name,
+            provider_version=self.provider_version,
+            status="completed",
+            page_count=max(1, len(pages)),
+            average_confidence=avg_conf,
+            raw_text=combined_text,
+            raw_text_hash=hashlib.sha256(combined_text.encode("utf-8")).hexdigest(),
+            pages=pages,
+            warnings=warnings,
+            processing_ms=elapsed_ms,
+        )
+
+
+class CompositeOcrProvider:
+    """Routes digital documents deterministically and delegates images/scanned PDFs to optical OCR."""
+
+    provider_version = "1.0.0"
+
+    def __init__(
+        self,
+        *,
+        deterministic: DeterministicPdfAndTextOcrProvider | None = None,
+        optical: OcrProvider | None = None,
+    ) -> None:
+        self._deterministic = deterministic or DeterministicPdfAndTextOcrProvider()
+        self._optical = optical or TesseractOcrProvider()
+
+    @property
+    def provider_name(self) -> str:
+        tess_path = getattr(self._optical, "_tesseract", None)
+        if tess_path and Path(tess_path).exists():
+            return "composite_local_ocr"
+        return self._deterministic.provider_name
+
+    def extract_document(
+        self,
+        *,
+        content: bytes,
+        mime_type: str,
+        filename: str,
+        max_pages: int = 200,
+    ) -> OcrNormalizedDocument:
+        if mime_type in ("image/png", "image/jpeg", "image/tiff"):
+            return self._optical.extract_document(
+                content=content,
+                mime_type=mime_type,
+                filename=filename,
+                max_pages=max_pages,
+            )
+
+        det = self._deterministic.extract_document(
+            content=content,
+            mime_type=mime_type,
+            filename=filename,
+            max_pages=max_pages,
+        )
+        # If digital PDF has zero embedded text streams, automatically escalate to optical OCR
+        if mime_type == "application/pdf" and not det.raw_text.strip():
+            opt = self._optical.extract_document(
+                content=content,
+                mime_type=mime_type,
+                filename=filename,
+                max_pages=max_pages,
+            )
+            if opt.raw_text.strip():
+                return opt
+            # Merge warnings from both deterministic and optical passes honestly
+            return OcrNormalizedDocument(
+                provider_name=opt.provider_name,
+                provider_version=opt.provider_version,
+                status=opt.status,
+                page_count=max(det.page_count, opt.page_count),
+                average_confidence=opt.average_confidence,
+                raw_text=opt.raw_text,
+                raw_text_hash=opt.raw_text_hash,
+                pages=opt.pages,
+                warnings=[*det.warnings, *opt.warnings],
+                processing_ms=det.processing_ms + opt.processing_ms,
+            )
+        return det

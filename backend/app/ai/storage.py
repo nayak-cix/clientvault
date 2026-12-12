@@ -5,6 +5,8 @@ from __future__ import annotations
 import hashlib
 import os
 import shutil
+import socket
+import struct
 import subprocess
 import tempfile
 import uuid
@@ -88,6 +90,131 @@ class ClamAVScanner:
         )
 
 
+class ClamAVDaemonScanner:
+    """Persistent `clamd` socket scanner using ClamAV INSTREAM protocol (`zINSTREAM\\0`).
+
+    Fails closed (`scan_unavailable` / `failed`) on socket disconnect, timeout,
+    missing signatures, or malformed responses so unscanned files never proceed.
+    """
+
+    def __init__(
+        self,
+        *,
+        socket_path: str | None = None,
+        host: str | None = None,
+        port: int = 3310,
+    ) -> None:
+        self._socket_path = socket_path
+        self._host = host
+        self._port = port
+
+    def _connect(self, *, timeout_seconds: float) -> socket.socket:
+        if self._socket_path:
+            sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+            sock.settimeout(timeout_seconds)
+            sock.connect(self._socket_path)
+            return sock
+        if self._host:
+            return socket.create_connection((self._host, self._port), timeout=timeout_seconds)
+        raise OSError("No clamd Unix socket or TCP host configured")
+
+    def ping(self, *, timeout_seconds: float = 2.0) -> bool:
+        try:
+            with self._connect(timeout_seconds=timeout_seconds) as sock:
+                sock.sendall(b"zPING\x00")
+                reply = sock.recv(64)
+                return reply.rstrip(b"\x00\r\n") == b"PONG"
+        except OSError:
+            return False
+
+    def scan_file(self, path: Path, *, timeout_seconds: float = 60.0) -> AntivirusScanResult:
+        if not self._socket_path and not self._host:
+            return AntivirusScanResult(
+                status="scan_unavailable",
+                detail="ClamAV daemon endpoint is not configured",
+                engine_name="clamd",
+            )
+        try:
+            with self._connect(timeout_seconds=timeout_seconds) as sock:
+                sock.sendall(b"zINSTREAM\x00")
+                with path.open("rb") as handle:
+                    while True:
+                        chunk = handle.read(65536)
+                        if not chunk:
+                            break
+                        sock.sendall(struct.pack("!I", len(chunk)) + chunk)
+                sock.sendall(struct.pack("!I", 0))
+
+                chunks: list[bytes] = []
+                while True:
+                    part = sock.recv(4096)
+                    if not part:
+                        break
+                    chunks.append(part)
+                    if b"\x00" in part or b"\n" in part:
+                        break
+                raw_reply = b"".join(chunks).decode("utf-8", errors="replace").strip("\x00\r\n ")
+        except TimeoutError:
+            return AntivirusScanResult(
+                status="failed",
+                detail="ClamAV daemon scan timed out",
+                engine_name="clamd",
+            )
+        except OSError as exc:
+            return AntivirusScanResult(
+                status="scan_unavailable",
+                detail=f"ClamAV daemon unavailable ({type(exc).__name__})",
+                engine_name="clamd",
+            )
+
+        if raw_reply.endswith("OK") and "stream:" in raw_reply.lower():
+            return AntivirusScanResult(
+                status="clean",
+                detail="ClamAV daemon scan passed cleanly",
+                engine_name="clamd",
+            )
+        if "FOUND" in raw_reply:
+            return AntivirusScanResult(
+                status="infected",
+                detail=f"Malware signature detected by clamd ({raw_reply[:160]})",
+                engine_name="clamd",
+            )
+        if "ERROR" in raw_reply.upper():
+            return AntivirusScanResult(
+                status="failed",
+                detail=f"ClamAV daemon returned error ({raw_reply[:160]})",
+                engine_name="clamd",
+            )
+        return AntivirusScanResult(
+            status="failed",
+            detail=f"Malformed ClamAV daemon response ({raw_reply[:120]!r})",
+            engine_name="clamd",
+        )
+
+
+class HybridClamAVScanner:
+    """Prefers persistent `clamd` daemon when configured/running, falling back safely to `clamscan`."""
+
+    def __init__(
+        self,
+        *,
+        socket_path: str | None = None,
+        host: str | None = None,
+        port: int = 3310,
+        cli_binary: str | None = None,
+        db_dir: str = "/var/lib/clamav",
+    ) -> None:
+        self._daemon = ClamAVDaemonScanner(
+            socket_path=socket_path, host=host, port=port
+        )
+        self._cli = ClamAVScanner(binary_path=cli_binary, db_dir=db_dir)
+
+    def scan_file(self, path: Path, *, timeout_seconds: float = 60.0) -> AntivirusScanResult:
+        if self._daemon.ping(timeout_seconds=min(2.0, timeout_seconds)):
+            return self._daemon.scan_file(path, timeout_seconds=timeout_seconds)
+        return self._cli.scan_file(path, timeout_seconds=timeout_seconds)
+
+
 def detect_mime_from_signature(head: bytes, declared_mime: str, filename: str) -> str:
     """Verify file magic-byte signatures against declared MIME type to reject spoofing."""
     ext = Path(filename.lower()).suffix
@@ -97,6 +224,8 @@ def detect_mime_from_signature(head: bytes, declared_mime: str, filename: str) -
         detected = "image/png"
     elif head.startswith(b"\xff\xd8\xff"):
         detected = "image/jpeg"
+    elif head.startswith((b"II*\x00", b"MM\x00*")):
+        detected = "image/tiff"
     elif head.startswith(b"PK\x03\x04"):
         # ZIP-based OOXML spreadsheets (.xlsx)
         detected = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"

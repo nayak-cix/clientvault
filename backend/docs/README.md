@@ -1,6 +1,6 @@
-# ClientVault Backend Documentation (Phases 1–5)
+# ClientVault Backend Documentation (Phases 1–5.1)
 
-This directory contains the Phase 1 database, Phase 2 backend foundation, Phase 3 IAM/security, Phase 4 core financial-close API, and Phase 5 AI document intelligence documentation for ClientVault. All documents describe the actual implemented codebase, migrations, and tests under `backend/`.
+This directory contains the Phase 1 database, Phase 2 backend foundation, Phase 3 IAM/security, Phase 4 core financial-close API, Phase 5 AI document intelligence, and Phase 5.1 integration & reliability verification documentation for ClientVault. All documents describe the actual implemented codebase, migrations, and observed test results under `backend/`.
 
 ## Phase 1 — Database Foundation
 
@@ -70,3 +70,18 @@ This directory contains the Phase 1 database, Phase 2 backend foundation, Phase 
 52. [Phase 5 API Reference](./52-phase5-api-reference.md) — `/api/v1/documents/upload` and `/api/v1/ai/*` endpoints, permissions, and conventions.
 53. [Evaluation Dataset & Results](./53-phase5-evaluation-dataset-and-results.md) — Curated 5-document / 22-field synthetic benchmark (`Precision=1.0`, `Recall=1.0`, `F1=1.0`, `Validation=1.0`).
 54. [Phase 5 Test Inventory & Results](./54-phase5-test-inventory-and-results.md) — Complete 57/57 Phase 1–5 acceptance suite counts and live vs. mocked verification status.
+
+
+## Phase 5.1 — Integration & Reliability Verification
+
+55. [Infrastructure Readiness Report](./55-phase5-1-infrastructure-readiness.md) — Audited host runtime, binaries, models, CPU/RAM/disk resources, and availability classification.
+56. [Docker Compose Verification](./56-phase5-1-docker-compose-verification.md) — Static validation of Postgres Compose config and blocked daemon execution notes.
+57. [Ollama Live Inference Verification](./57-phase5-1-ollama-live-verification.md) — Live CPU verification of `gemma3:1b` JSON extraction, timeouts, error modes, and `qwen3-vl:2b` CPU latency limits.
+58. [Optical OCR Integration Verification](./58-phase5-1-optical-ocr-verification.md) — `TesseractOcrProvider`, Poppler `pdftoppm` rasterization, preprocessing, TSV bounding boxes, and missing-binary safety.
+59. [ClamAV Daemon Verification](./59-phase5-1-clamav-daemon-verification.md) — `ClamAVDaemonScanner` (`zINSTREAM`), `HybridClamAVScanner`, and live `/usr/bin/clamscan` EICAR/clean benchmarks.
+60. [Redis Integration Verification](./60-phase5-1-redis-verification.md) — PostgreSQL authoritative job independence and production fail-closed rate-limit outage behavior.
+61. [End-to-End Processing Results](./61-phase5-1-end-to-end-results.md) — Complete 20-step E2E document upload -> ClamAV -> OCR -> `gemma3:1b` -> human review -> SoD -> audit run.
+62. [Failure Recovery & Reliability](./62-phase5-1-failure-recovery-and-reliability.md) — Transient retries, `dead_letter` exhaustion, savepoint isolation, and DB/AV/LLM/Redis outage recovery.
+63. [Phase 5.1 Security Verification](./63-phase5-1-security-verification.md) — RLS, RBAC, SoD, upload hygiene, EICAR detection, and prompt-injection safety summary.
+64. [Performance Benchmark Report](./64-phase5-1-performance-benchmarks.md) — Raw latency, throughput, cold AV vs. socket timing, and traced memory benchmarks.
+65. [Phase 5.1 Final Acceptance Report](./65-phase5-1-final-acceptance-report.md) — 62/62 regression & integration results, live vs. simulated breakdown, and production-readiness assessment.

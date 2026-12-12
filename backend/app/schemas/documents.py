@@ -16,6 +16,7 @@ ALLOWED_DOCUMENT_MIME_TYPES = frozenset(
         "application/json",
         "image/png",
         "image/jpeg",
+        "image/tiff",
         "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
     }
 )
