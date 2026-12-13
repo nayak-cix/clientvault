@@ -26,6 +26,7 @@ from app.security.passwords import PasswordHasherService
 from app.security.rate_limit import RateLimiter
 from app.services.ai_document_service import AiDocumentService
 from app.services.ai_intelligence_service import AiIntelligenceService
+from app.services.ai_policy_service import AiPolicyService
 from app.services.auth_service import AuthContext, AuthService
 from app.services.authorization_service import AuthorizationService
 from app.services.client_service import ClientService
@@ -82,12 +83,16 @@ def get_app_settings(
 def get_health_service(
     container: AppContainer = Depends(get_container),
 ) -> HealthService:
-    """Construct HealthService with explicit engine, Redis, settings, and metrics."""
+    """Construct HealthService with explicit engine, Redis, storage, AV, OCR, LLM, settings, and metrics."""
     return HealthService(
         engine=container.engine,
         redis_manager=container.redis_manager,
         settings=container.settings,
         observability=container.observability,
+        storage_adapter=container.storage_adapter,
+        av_scanner=container.av_scanner,
+        ocr_provider=container.ocr_provider,
+        model_provider=container.model_provider,
     )
 
 
@@ -216,6 +221,7 @@ def get_ai_document_service(
         ocr_provider=container.ocr_provider,
         model_provider=container.model_provider,
         job_dispatcher=container.job_dispatcher,
+        observability=container.observability,
     )
 
 
@@ -228,6 +234,19 @@ def get_ai_intelligence_service(
         session_factory=container.session_factory,
         settings=container.settings,
         ocr_provider=container.ocr_provider,
+        model_provider=container.model_provider,
+        observability=container.observability,
+    )
+
+
+def get_ai_policy_service(
+    container: AppContainer = Depends(get_container),
+) -> AiPolicyService:
+    if container.session_factory is None:
+        raise ServiceUnavailableError("Database session factory is not initialized")
+    return AiPolicyService(
+        session_factory=container.session_factory,
+        settings=container.settings,
         model_provider=container.model_provider,
     )
 

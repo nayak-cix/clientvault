@@ -3,14 +3,14 @@
 from __future__ import annotations
 
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import date
 from decimal import Decimal, InvalidOperation
 from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from .models_adapter import ModelProvider
+from .models_adapter import ModelProvider, ModelUsageMetrics
 from .ocr import OcrNormalizedDocument
 from .security import sanitize_untrusted_text
 
@@ -162,6 +162,7 @@ class ExtractionOutput:
     schema_version: str
     injection_signals: tuple[str, ...]
     untrusted_input_isolated: bool
+    usage: ModelUsageMetrics = field(default_factory=ModelUsageMetrics)
 
 
 def _locate_line(
@@ -580,6 +581,7 @@ def extract_financial_document(
     used_provider = "deterministic"
     used_model = "rule_parser"
     used_version = SCHEMA_VERSION
+    used_usage = ModelUsageMetrics()
 
     # Optional structured LLM enrichment for missing non-numeric string metadata only when enabled
     if (
@@ -605,6 +607,7 @@ def extract_financial_document(
             used_provider = res.provider_name
             used_model = res.model_name
             used_version = res.model_version
+            used_usage = getattr(res, "usage", ModelUsageMetrics())
             # Fill only missing scalar string fields verified present in document text (never fabricate)
             for k in ("counterparty_name", "merchant", "institution_name", "invoice_number"):
                 candidate = res.parsed_json.get(k)
@@ -629,4 +632,5 @@ def extract_financial_document(
         schema_version=SCHEMA_VERSION,
         injection_signals=sec.injection_signals,
         untrusted_input_isolated=sec.isolated,
+        usage=used_usage,
     )

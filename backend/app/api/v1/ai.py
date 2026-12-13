@@ -9,6 +9,7 @@ from fastapi import APIRouter, Depends, status
 from app.api.dependencies import (
     get_ai_document_service,
     get_ai_intelligence_service,
+    get_ai_policy_service,
     get_current_auth,
     require_any_permission,
     require_permission,
@@ -25,12 +26,15 @@ from app.schemas.ai import (
     ExtractionCorrectionRequest,
     ExtractionReviewDecisionRequest,
     ExtractionRunResponse,
+    FirmAiPolicyResponse,
+    FirmAiPolicyUpdateRequest,
     OcrResultResponse,
     ReconciliationAssistRequest,
 )
 from app.schemas.common import ApiEnvelope
 from app.services.ai_document_service import AiDocumentService
 from app.services.ai_intelligence_service import AiIntelligenceService
+from app.services.ai_policy_service import AiPolicyService
 from app.services.auth_service import AuthContext
 
 router = APIRouter(prefix="/ai", tags=["AI Document Intelligence"])
@@ -47,6 +51,33 @@ def get_provider_status(
     service: AiIntelligenceService = Depends(get_ai_intelligence_service),
 ) -> ApiEnvelope[AiProviderStatusResponse]:
     return ApiEnvelope(data=service.get_provider_status(ctx))
+
+
+@router.get(
+    "/policy",
+    response_model=ApiEnvelope[FirmAiPolicyResponse],
+    status_code=status.HTTP_200_OK,
+    summary="Inspect firm-level external AI data transmission authorization policy",
+)
+def get_firm_ai_policy(
+    ctx: AuthContext = Depends(require_permission("reconciliation:read")),
+    service: AiPolicyService = Depends(get_ai_policy_service),
+) -> ApiEnvelope[FirmAiPolicyResponse]:
+    return ApiEnvelope(data=service.get_policy(ctx))
+
+
+@router.put(
+    "/policy",
+    response_model=ApiEnvelope[FirmAiPolicyResponse],
+    status_code=status.HTTP_200_OK,
+    summary="Explicitly authorize or revoke external AI transmission for the active firm",
+)
+def update_firm_ai_policy(
+    payload: FirmAiPolicyUpdateRequest,
+    ctx: AuthContext = Depends(require_any_permission("users:manage", "retention:manage")),
+    service: AiPolicyService = Depends(get_ai_policy_service),
+) -> ApiEnvelope[FirmAiPolicyResponse]:
+    return ApiEnvelope(data=service.update_policy(ctx, payload))
 
 
 @router.post(

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 import uuid
 from datetime import datetime, timezone
 from decimal import Decimal
@@ -19,6 +20,7 @@ from app.core.exceptions import NotFoundError, ValidationError
 from app.db.models.accounting import LedgerEntry, Transaction
 from app.db.models.operations import Document, EvidenceLink, ExceptionRecord, InvestigationRecord
 from app.db.session import tenant_session
+from app.observability.metrics import ObservabilityRegistry
 from app.repositories.ai import AiAnalysisRepository, ExtractionRepository
 from app.repositories.clients import ClientRepository
 from app.repositories.exceptions import ExceptionRepository
@@ -31,8 +33,15 @@ from app.schemas.ai import (
     ReconciliationAssistRequest,
 )
 from app.security.audit import AuditService
+from app.services.ai_policy_service import (
+    _describe_data_recipient,
+    assert_external_ai_authorized,
+    get_firm_policy_record,
+)
 from app.services.auth_service import AuthContext
 from app.services.authorization_service import AuthorizationService
+
+logger = logging.getLogger("clientvault.ai.intelligence")
 
 
 class AiIntelligenceService:
@@ -45,11 +54,13 @@ class AiIntelligenceService:
         settings: AppSettings,
         ocr_provider: OcrProvider,
         model_provider: ModelProvider,
+        observability: ObservabilityRegistry | None = None,
     ) -> None:
         self._session_factory = session_factory
         self._settings = settings
         self._ocr = ocr_provider
         self._model = model_provider
+        self._observability = observability
 
     def analyze_exception_intelligence(
         self, ctx: AuthContext, payload: ExceptionIntelligenceRequest
@@ -201,6 +212,17 @@ class AiIntelligenceService:
             model_name = "rule_engine_v1"
             health = self._model.health_check()
             if health.available and self._model.provider_name != "disabled":
+                policy = assert_external_ai_authorized(
+                    ts,
+                    firm_id=firm_id,
+                    settings=self._settings,
+                    model_provider=self._model,
+                )
+                effective_model = (
+                    str(policy["approved_model"])
+                    if policy.get("approved_model")
+                    else self._settings.ai_analysis_model
+                )
                 context_blob = sanitize_untrusted_text(
                     str(
                         {
@@ -217,11 +239,27 @@ class AiIntelligenceService:
                 )
                 res = self._model.generate_structured_json(
                     task="exception_intelligence",
-                    model_name=self._settings.ai_analysis_model,
+                    model_name=effective_model,
                     system_prompt=sys_prompt,
                     user_content=context_blob.fenced_prompt_input,
                     timeout_seconds=self._settings.ai_request_timeout_seconds,
                 )
+                usage = getattr(res, "usage", None)
+                if usage is not None:
+                    if self._observability is not None:
+                        self._observability.record_ai_usage(
+                            prompt_tokens=usage.prompt_tokens,
+                            completion_tokens=usage.completion_tokens,
+                            estimated_cost_usd=usage.estimated_cost_usd,
+                            success=True,
+                        )
+                    logger.info(
+                        "AI exception intelligence completed (provider=%s, model=%s, tokens=%s, cost_usd=%.6f)",
+                        res.provider_name,
+                        res.model_name,
+                        usage.total_tokens,
+                        usage.estimated_cost_usd,
+                    )
                 provider_name = res.provider_name
                 model_name = res.model_name
                 raw_hyps = res.parsed_json.get("hypotheses", [])
@@ -417,7 +455,11 @@ class AiIntelligenceService:
 
     def get_provider_status(self, ctx: AuthContext) -> AiProviderStatusResponse:
         AuthorizationService.authorize(ctx, required_permission="reconciliation:read")
+        firm_id = ctx.active_firm_id
+        assert firm_id is not None
         health = self._model.health_check()
+        with tenant_session(self._session_factory, firm_id) as ts:
+            policy = get_firm_policy_record(ts, firm_id)
         return AiProviderStatusResponse(
             ocr_provider=self._ocr.provider_name,
             ocr_version=self._ocr.provider_version,
@@ -429,4 +471,9 @@ class AiIntelligenceService:
             available_models=list(health.model_names),
             external_ai_allowed=self._settings.ai_allow_external_provider,
             detail=health.detail,
+            firm_external_ai_authorized=bool(policy.get("external_ai_enabled", False)),
+            active_data_recipient=_describe_data_recipient(
+                settings=self._settings, model_provider=self._model
+            ),
+            circuit_state=getattr(health, "circuit_state", "closed"),
         )

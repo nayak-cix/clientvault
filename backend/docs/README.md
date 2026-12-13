@@ -85,3 +85,7 @@ This directory contains the Phase 1 database, Phase 2 backend foundation, Phase 
 63. [Phase 5.1 Security Verification](./63-phase5-1-security-verification.md) — RLS, RBAC, SoD, upload hygiene, EICAR detection, and prompt-injection safety summary.
 64. [Performance Benchmark Report](./64-phase5-1-performance-benchmarks.md) — Raw latency, throughput, cold AV vs. socket timing, and traced memory benchmarks.
 65. [Phase 5.1 Final Acceptance Report](./65-phase5-1-final-acceptance-report.md) — 62/62 regression & integration results, live vs. simulated breakdown, and production-readiness assessment.
+
+## Phase 5.2 — Production Deployment Infrastructure & Hardening
+
+66. [Production Deployment & Operations Guide](./66-phase5-2-production-deployment-guide.md) — Complete Linux Docker Compose architecture, PostgreSQL hardening, ClamAV daemon, Tesseract/Poppler OCR, External LLM API + firm consent, optional Ollama/Redis decisions, backup/restore DR, security controls, and production checklist.

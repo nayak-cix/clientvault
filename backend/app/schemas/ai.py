@@ -275,3 +275,33 @@ class AiProviderStatusResponse(BaseModel):
     available_models: list[str]
     external_ai_allowed: bool
     detail: str
+    firm_external_ai_authorized: bool = False
+    active_data_recipient: str | None = None
+    circuit_state: str = "closed"
+
+
+class FirmAiPolicyResponse(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    firm_id: uuid.UUID
+    external_ai_enabled: bool
+    approved_provider: str | None = None
+    approved_model: str | None = None
+    data_minimization_enabled: bool = True
+    consent_notes: str | None = None
+    authorized_by_membership_id: uuid.UUID | None = None
+    authorized_at: str | None = None
+    deployment_external_ai_allowed: bool
+    active_provider: str
+    active_provider_mode: str
+    active_data_recipient: str | None = None
+
+
+class FirmAiPolicyUpdateRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    external_ai_enabled: bool
+    approved_provider: Literal["openai_compatible", "anthropic", "ollama", "disabled"] | None = None
+    approved_model: str | None = Field(default=None, max_length=128)
+    data_minimization_enabled: bool = True
+    consent_notes: str | None = Field(default=None, max_length=1000)

@@ -144,19 +144,28 @@ def create_app(
             socket_path=resolved_settings.clamd_socket_path,
             host=resolved_settings.clamd_host,
             port=resolved_settings.clamd_port,
+            connect_timeout_seconds=resolved_settings.av_connect_timeout_seconds,
+            max_scan_bytes=resolved_settings.av_max_scan_bytes,
+            require_daemon=resolved_settings.av_require_daemon,
         )
         if ocr_provider_override is not None:
             ocr_provider = ocr_provider_override
         elif resolved_settings.ocr_provider == "tesseract":
             ocr_provider = TesseractOcrProvider(
-                timeout_seconds=resolved_settings.ocr_timeout_seconds
+                timeout_seconds=resolved_settings.ocr_timeout_seconds,
+                dpi=resolved_settings.ocr_pdf_dpi,
+                language=resolved_settings.ocr_language,
+                max_image_bytes=resolved_settings.ocr_max_image_bytes,
             )
         elif resolved_settings.ocr_provider == "pdf_text":
             ocr_provider = DeterministicPdfAndTextOcrProvider()
         else:
             ocr_provider = CompositeOcrProvider(
                 optical=TesseractOcrProvider(
-                    timeout_seconds=resolved_settings.ocr_timeout_seconds
+                    timeout_seconds=resolved_settings.ocr_timeout_seconds,
+                    dpi=resolved_settings.ocr_pdf_dpi,
+                    language=resolved_settings.ocr_language,
+                    max_image_bytes=resolved_settings.ocr_max_image_bytes,
                 )
             )
         model_provider = model_provider_override or build_model_provider(resolved_settings)

@@ -94,7 +94,7 @@ class ClamAVDaemonScanner:
     """Persistent `clamd` socket scanner using ClamAV INSTREAM protocol (`zINSTREAM\\0`).
 
     Fails closed (`scan_unavailable` / `failed`) on socket disconnect, timeout,
-    missing signatures, or malformed responses so unscanned files never proceed.
+    missing signatures, oversized files, or malformed responses so unscanned files never proceed.
     """
 
     def __init__(
@@ -103,19 +103,27 @@ class ClamAVDaemonScanner:
         socket_path: str | None = None,
         host: str | None = None,
         port: int = 3310,
+        connect_timeout_seconds: float = 5.0,
+        max_scan_bytes: int = 52_428_800,
     ) -> None:
         self._socket_path = socket_path
         self._host = host
         self._port = port
+        self._connect_timeout_seconds = connect_timeout_seconds
+        self._max_scan_bytes = max_scan_bytes
 
     def _connect(self, *, timeout_seconds: float) -> socket.socket:
+        conn_timeout = min(self._connect_timeout_seconds, timeout_seconds)
         if self._socket_path:
             sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-            sock.settimeout(timeout_seconds)
+            sock.settimeout(conn_timeout)
             sock.connect(self._socket_path)
+            sock.settimeout(timeout_seconds)
             return sock
         if self._host:
-            return socket.create_connection((self._host, self._port), timeout=timeout_seconds)
+            sock = socket.create_connection((self._host, self._port), timeout=conn_timeout)
+            sock.settimeout(timeout_seconds)
+            return sock
         raise OSError("No clamd Unix socket or TCP host configured")
 
     def ping(self, *, timeout_seconds: float = 2.0) -> bool:
@@ -127,6 +135,15 @@ class ClamAVDaemonScanner:
         except OSError:
             return False
 
+    def version(self, *, timeout_seconds: float = 2.0) -> str | None:
+        try:
+            with self._connect(timeout_seconds=timeout_seconds) as sock:
+                sock.sendall(b"zVERSION\x00")
+                reply = sock.recv(256).decode("utf-8", errors="replace").strip("\x00\r\n ")
+                return reply or None
+        except OSError:
+            return None
+
     def scan_file(self, path: Path, *, timeout_seconds: float = 60.0) -> AntivirusScanResult:
         if not self._socket_path and not self._host:
             return AntivirusScanResult(
@@ -135,13 +152,35 @@ class ClamAVDaemonScanner:
                 engine_name="clamd",
             )
         try:
+            file_size = path.stat().st_size
+        except OSError as exc:
+            return AntivirusScanResult(
+                status="failed",
+                detail=f"Cannot inspect file before ClamAV scan ({type(exc).__name__})",
+                engine_name="clamd",
+            )
+        if file_size > self._max_scan_bytes:
+            return AntivirusScanResult(
+                status="failed",
+                detail=f"File size ({file_size} bytes) exceeds bounded ClamAV scan limit ({self._max_scan_bytes} bytes)",
+                engine_name="clamd",
+            )
+        try:
             with self._connect(timeout_seconds=timeout_seconds) as sock:
                 sock.sendall(b"zINSTREAM\x00")
+                streamed = 0
                 with path.open("rb") as handle:
                     while True:
                         chunk = handle.read(65536)
                         if not chunk:
                             break
+                        streamed += len(chunk)
+                        if streamed > self._max_scan_bytes:
+                            return AntivirusScanResult(
+                                status="failed",
+                                detail="Streamed file exceeded bounded ClamAV scan limit",
+                                engine_name="clamd",
+                            )
                         sock.sendall(struct.pack("!I", len(chunk)) + chunk)
                 sock.sendall(struct.pack("!I", 0))
 
@@ -193,7 +232,7 @@ class ClamAVDaemonScanner:
 
 
 class HybridClamAVScanner:
-    """Prefers persistent `clamd` daemon when configured/running, falling back safely to `clamscan`."""
+    """Prefers persistent `clamd` daemon when configured/running, falling back safely to `clamscan` unless daemon is required."""
 
     def __init__(
         self,
@@ -201,17 +240,49 @@ class HybridClamAVScanner:
         socket_path: str | None = None,
         host: str | None = None,
         port: int = 3310,
+        connect_timeout_seconds: float = 5.0,
+        max_scan_bytes: int = 52_428_800,
+        require_daemon: bool = False,
         cli_binary: str | None = None,
         db_dir: str = "/var/lib/clamav",
     ) -> None:
+        self._connect_timeout_seconds = connect_timeout_seconds
+        self._require_daemon = require_daemon
         self._daemon = ClamAVDaemonScanner(
-            socket_path=socket_path, host=host, port=port
+            socket_path=socket_path,
+            host=host,
+            port=port,
+            connect_timeout_seconds=connect_timeout_seconds,
+            max_scan_bytes=max_scan_bytes,
         )
         self._cli = ClamAVScanner(binary_path=cli_binary, db_dir=db_dir)
 
+    def health_check(self) -> tuple[bool, str, str]:
+        """Return sanitized (available, engine, detail) without exposing host paths."""
+        if self._daemon.ping(timeout_seconds=min(2.0, self._connect_timeout_seconds)):
+            ver = self._daemon.version(timeout_seconds=2.0)
+            detail = f"clamd reachable ({ver})" if ver else "clamd zPING/PONG verified"
+            return True, "clamd", detail
+        if self._require_daemon:
+            return False, "clamd", "Required ClamAV daemon (clamd) is unreachable"
+        if (
+            self._cli._binary
+            and Path(self._cli._binary).exists()
+            and self._cli._db_dir.exists()
+            and any(self._cli._db_dir.glob("*.c*d"))
+        ):
+            return True, "clamscan", "clamd unreachable; clamscan CLI + CVD database available"
+        return False, "clamav", "Neither clamd daemon nor clamscan CVD database is available"
+
     def scan_file(self, path: Path, *, timeout_seconds: float = 60.0) -> AntivirusScanResult:
-        if self._daemon.ping(timeout_seconds=min(2.0, timeout_seconds)):
+        if self._daemon.ping(timeout_seconds=min(self._connect_timeout_seconds, timeout_seconds)):
             return self._daemon.scan_file(path, timeout_seconds=timeout_seconds)
+        if self._require_daemon:
+            return AntivirusScanResult(
+                status="scan_unavailable",
+                detail="Required ClamAV daemon (clamd) is unavailable; unscanned files cannot enter processing",
+                engine_name="clamd",
+            )
         return self._cli.scan_file(path, timeout_seconds=timeout_seconds)
 
 
@@ -332,6 +403,19 @@ class LocalFilesystemStorageAdapter:
         path = self.resolve_path(storage_key)
         if path.exists():
             path.unlink()
+
+    def health_check(self) -> tuple[bool, str]:
+        """Verify document storage root is writable and report free capacity without leaking paths."""
+        try:
+            self._root.mkdir(parents=True, exist_ok=True)
+            fd, probe = tempfile.mkstemp(prefix=".health_", dir=str(self._root))
+            os.close(fd)
+            Path(probe).unlink(missing_ok=True)
+            usage = shutil.disk_usage(self._root)
+            free_mb = usage.free // (1024 * 1024)
+            return True, f"Writable local storage ({free_mb} MiB free)"
+        except OSError as exc:
+            return False, f"Document storage unavailable ({type(exc).__name__})"
 
 
 def compute_file_sha256(path: Path) -> str:

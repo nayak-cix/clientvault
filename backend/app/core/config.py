@@ -16,7 +16,13 @@ LogLevelName = Literal["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"]
 LogFormatName = Literal["json", "text"]
 StorageBackendName = Literal["configurable_fs", "s3_compatible", "azure_blob", "gcs"]
 
-_PLACEHOLDER_MARKERS = ("CHANGE_ME", "placeholder", "example-secret")
+_PLACEHOLDER_MARKERS = ("change_me", "placeholder", "example-secret", "replace_me")
+_EXTERNAL_AI_PROVIDERS = ("openai_compatible", "anthropic")
+
+
+def _has_placeholder(value: str) -> bool:
+    lowered = value.lower()
+    return any(marker in lowered for marker in _PLACEHOLDER_MARKERS)
 
 
 class AppSettings(BaseSettings):
@@ -98,24 +104,39 @@ class AppSettings(BaseSettings):
     max_document_upload_bytes: int = Field(default=52_428_800, ge=1024, le=52_428_800)
     max_document_pages: int = Field(default=200, ge=1, le=1000)
     av_scan_enabled: bool = True
+    av_require_daemon: bool = False
+    av_connect_timeout_seconds: float = Field(default=5.0, ge=0.5, le=60.0)
     av_timeout_seconds: float = Field(default=60.0, ge=1.0, le=180.0)
+    av_max_scan_bytes: int = Field(default=52_428_800, ge=1024, le=104_857_600)
     clamd_socket_path: str | None = Field(default=None, max_length=255)
     clamd_host: str | None = Field(default=None, max_length=128)
     clamd_port: int = Field(default=3310, ge=1, le=65535)
 
-    # Phase 5 AI Processing, OCR & Model Orchestration
+    # Phase 5 / 5.2 AI Processing, OCR & Model Orchestration (External LLM API primary, Ollama optional)
     ocr_provider: Literal["auto", "pdf_text", "tesseract", "pdftoppm", "disabled"] = "auto"
+    ocr_language: str = Field(default="eng", min_length=2, max_length=32)
+    ocr_pdf_dpi: int = Field(default=200, ge=72, le=600)
+    ocr_max_image_bytes: int = Field(default=52_428_800, ge=1024, le=104_857_600)
     ocr_timeout_seconds: float = Field(default=30.0, ge=1.0, le=300.0)
     ocr_confidence_review_threshold: float = Field(default=0.80, ge=0.0, le=1.0)
-    ai_provider: Literal["disabled", "ollama", "openai_compatible"] = "disabled"
+    ai_provider: Literal["disabled", "ollama", "openai_compatible", "anthropic"] = "disabled"
+    ai_fallback_provider: Literal["none", "ollama", "openai_compatible", "anthropic"] = "none"
     ai_allow_external_provider: bool = False
+    ai_require_firm_consent: bool = True
     ollama_base_url: str = Field(default="http://127.0.0.1:11434", max_length=255)
-    external_ai_base_url: str | None = Field(default=None, max_length=255)
+    external_ai_base_url: str | None = Field(default="https://api.openai.com", max_length=255)
     external_ai_api_key: SecretStr | None = None
-    ai_extraction_model: str = Field(default="qwen2.5:7b-instruct", min_length=1, max_length=128)
-    ai_analysis_model: str = Field(default="qwen2.5:7b-instruct", min_length=1, max_length=128)
+    anthropic_base_url: str = Field(default="https://api.anthropic.com", max_length=255)
+    anthropic_api_key: SecretStr | None = None
+    ai_extraction_model: str = Field(default="gpt-4o-mini", min_length=1, max_length=128)
+    ai_analysis_model: str = Field(default="gpt-4o-mini", min_length=1, max_length=128)
     ai_request_timeout_seconds: float = Field(default=60.0, ge=1.0, le=300.0)
     ai_max_retries: int = Field(default=2, ge=0, le=5)
+    ai_max_input_chars: int = Field(default=60_000, ge=1000, le=500_000)
+    ai_circuit_breaker_threshold: int = Field(default=3, ge=1, le=20)
+    ai_circuit_breaker_cooldown_seconds: float = Field(default=60.0, ge=5.0, le=3600.0)
+    ai_cost_per_1m_input_tokens_usd: float = Field(default=0.15, ge=0.0, le=1000.0)
+    ai_cost_per_1m_output_tokens_usd: float = Field(default=0.60, ge=0.0, le=1000.0)
     ai_extraction_confidence_review_threshold: float = Field(default=0.85, ge=0.0, le=1.0)
     ai_reconciliation_fuzzy_enabled: bool = True
     ai_reconciliation_fuzzy_threshold: float = Field(default=0.72, ge=0.0, le=1.0)
@@ -177,6 +198,14 @@ class AppSettings(BaseSettings):
             validated.append(item)
         return validated
 
+    @field_validator("external_ai_api_key", "anthropic_api_key", "mfa_encryption_key")
+    @classmethod
+    def _normalize_optional_secret(cls, value: SecretStr | None) -> SecretStr | None:
+        if value is None:
+            return None
+        raw = value.get_secret_value().strip()
+        return SecretStr(raw) if raw else None
+
     @field_validator("database_url", "migrator_database_url")
     @classmethod
     def _validate_postgres_url(cls, value: SecretStr | None) -> SecretStr | None:
@@ -228,7 +257,10 @@ class AppSettings(BaseSettings):
                 "job_max_backoff_seconds must be >= job_base_backoff_seconds"
             )
 
-        if self.ai_provider == "openai_compatible" and not self.ai_allow_external_provider:
+        if (
+            self.ai_provider in _EXTERNAL_AI_PROVIDERS
+            or self.ai_fallback_provider in _EXTERNAL_AI_PROVIDERS
+        ) and not self.ai_allow_external_provider:
             raise ValueError(
                 "CLIENTVAULT_AI_ALLOW_EXTERNAL_PROVIDER=true is required for external AI providers"
             )
@@ -248,7 +280,7 @@ class AppSettings(BaseSettings):
                     "CLIENTVAULT_DATABASE_URL is required in staging/production"
                 )
             raw_db = self.database_url.get_secret_value()
-            if any(marker in raw_db for marker in _PLACEHOLDER_MARKERS):
+            if _has_placeholder(raw_db):
                 raise ValueError(
                     "Placeholder credentials are forbidden in staging/production database_url"
                 )
@@ -264,17 +296,34 @@ class AppSettings(BaseSettings):
                 raise ValueError(
                     "CLIENTVAULT_SESSION_COOKIE_SECURE=true is required in staging/production"
                 )
-            if self.mfa_encryption_key is None or any(
-                marker in self.mfa_encryption_key.get_secret_value()
-                for marker in _PLACEHOLDER_MARKERS
-            ):
+            if self.mfa_encryption_key is None or _has_placeholder(
+                self.mfa_encryption_key.get_secret_value()
+            ) or len(self.mfa_encryption_key.get_secret_value().strip()) < 32:
                 raise ValueError(
-                    "Non-placeholder CLIENTVAULT_MFA_ENCRYPTION_KEY is required in staging/production"
+                    "Non-placeholder CLIENTVAULT_MFA_ENCRYPTION_KEY (>=32 chars) is required in staging/production"
                 )
             if self.rate_limit_require_redis_in_prod and self.redis_url is None:
                 raise ValueError(
                     "CLIENTVAULT_REDIS_URL is required in staging/production for distributed rate limiting"
                 )
+            if self.av_require_daemon and not (self.clamd_socket_path or self.clamd_host):
+                raise ValueError(
+                    "CLIENTVAULT_CLAMD_HOST or CLIENTVAULT_CLAMD_SOCKET_PATH is required when av_require_daemon=true"
+                )
+            if "openai_compatible" in (self.ai_provider, self.ai_fallback_provider):
+                if self.external_ai_api_key is None or _has_placeholder(
+                    self.external_ai_api_key.get_secret_value()
+                ):
+                    raise ValueError(
+                        "Non-placeholder CLIENTVAULT_EXTERNAL_AI_API_KEY is required for openai_compatible in staging/production"
+                    )
+            if "anthropic" in (self.ai_provider, self.ai_fallback_provider):
+                if self.anthropic_api_key is None or _has_placeholder(
+                    self.anthropic_api_key.get_secret_value()
+                ):
+                    raise ValueError(
+                        "Non-placeholder CLIENTVAULT_ANTHROPIC_API_KEY is required for anthropic in staging/production"
+                    )
 
         return self
 
@@ -329,6 +378,14 @@ class AppSettings(BaseSettings):
             "redis_required": self.redis_required,
             "evidence_storage_backend": self.evidence_storage_backend,
             "trusted_proxy_count": len(self.trusted_proxy_cidrs),
+            "ai_provider": self.ai_provider,
+            "ai_fallback_provider": self.ai_fallback_provider,
+            "ai_allow_external_provider": self.ai_allow_external_provider,
+            "ai_require_firm_consent": self.ai_require_firm_consent,
+            "av_require_daemon": self.av_require_daemon,
+            "ocr_provider": self.ocr_provider,
+            "ocr_language": self.ocr_language,
+            "ocr_pdf_dpi": self.ocr_pdf_dpi,
         }
 
 

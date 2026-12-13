@@ -8,11 +8,16 @@ from threading import Lock
 
 @dataclass
 class ObservabilityRegistry:
-    """Tracks sanitized operational counters for health and diagnostics."""
+    """Tracks sanitized operational counters for health, diagnostics, and LLM usage."""
 
     _lock: Lock = field(default_factory=Lock, repr=False)
     health_checks_total: int = 0
     readiness_failures_total: int = 0
+    ai_requests_total: int = 0
+    ai_failures_total: int = 0
+    ai_prompt_tokens_total: int = 0
+    ai_completion_tokens_total: int = 0
+    ai_estimated_cost_usd: float = 0.0
 
     def record_health_check(self, *, ready: bool) -> None:
         with self._lock:
@@ -20,9 +25,32 @@ class ObservabilityRegistry:
             if not ready:
                 self.readiness_failures_total += 1
 
-    def snapshot(self) -> dict[str, int]:
+    def record_ai_usage(
+        self,
+        *,
+        prompt_tokens: int,
+        completion_tokens: int,
+        estimated_cost_usd: float,
+        success: bool = True,
+    ) -> None:
+        with self._lock:
+            self.ai_requests_total += 1
+            if not success:
+                self.ai_failures_total += 1
+            self.ai_prompt_tokens_total += max(0, prompt_tokens)
+            self.ai_completion_tokens_total += max(0, completion_tokens)
+            self.ai_estimated_cost_usd = round(
+                self.ai_estimated_cost_usd + max(0.0, estimated_cost_usd), 8
+            )
+
+    def snapshot(self) -> dict[str, int | float]:
         with self._lock:
             return {
                 "health_checks_total": self.health_checks_total,
                 "readiness_failures_total": self.readiness_failures_total,
+                "ai_requests_total": self.ai_requests_total,
+                "ai_failures_total": self.ai_failures_total,
+                "ai_prompt_tokens_total": self.ai_prompt_tokens_total,
+                "ai_completion_tokens_total": self.ai_completion_tokens_total,
+                "ai_estimated_cost_usd": self.ai_estimated_cost_usd,
             }

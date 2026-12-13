@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 import uuid
 from datetime import datetime, timezone
 from typing import Any
@@ -17,6 +18,7 @@ from app.core.config import AppSettings
 from app.core.exceptions import ConflictError, NotFoundError, PolicyViolationError, ValidationError
 from app.db.models.governance import BackgroundJob
 from app.db.session import tenant_session
+from app.observability.metrics import ObservabilityRegistry
 from app.repositories.ai import AiDocumentRepository, ExtractionRepository, OcrResultRepository
 from app.schemas.ai import (
     BackgroundJobStatusResponse,
@@ -30,9 +32,12 @@ from app.schemas.ai import (
     OcrResultResponse,
 )
 from app.security.audit import AuditService
+from app.services.ai_policy_service import assert_external_ai_authorized
 from app.services.auth_service import AuthContext
 from app.services.authorization_service import AuthorizationService
 from app.workers.jobs import BackgroundJobDispatcher
+
+logger = logging.getLogger("clientvault.ai.document")
 
 
 class _DocumentExtractionJobHandler:
@@ -50,6 +55,7 @@ class _DocumentExtractionJobHandler:
         actor_user_id: uuid.UUID | None,
         actor_membership_id: uuid.UUID | None,
         actor_role: str,
+        observability: ObservabilityRegistry | None = None,
     ) -> None:
         self._settings = settings
         self._storage = storage
@@ -58,6 +64,7 @@ class _DocumentExtractionJobHandler:
         self._actor_user_id = actor_user_id
         self._actor_membership_id = actor_membership_id
         self._actor_role = actor_role
+        self._observability = observability
         self.created_run_id: uuid.UUID | None = None
 
     def handle(self, job: BackgroundJob, session: Session) -> dict[str, Any] | None:
@@ -124,13 +131,42 @@ class _DocumentExtractionJobHandler:
             processing_ms=ocr_doc.processing_ms,
         )
 
+        # Enforce firm-level external transmission authorization before any outbound LLM call
+        policy = assert_external_ai_authorized(
+            session,
+            firm_id=job.firm_id,
+            settings=self._settings,
+            model_provider=self._model,
+        )
+        effective_model = (
+            str(policy["approved_model"])
+            if policy.get("approved_model")
+            else self._settings.ai_extraction_model
+        )
+
         ext_out = extract_financial_document(
             ocr_doc=ocr_doc,
             document_category=doc.document_category,
             model_provider=self._model,
-            model_name=self._settings.ai_extraction_model,
+            model_name=effective_model,
             timeout_seconds=self._settings.ai_request_timeout_seconds,
         )
+        if ext_out.extraction_method == "hybrid":
+            if self._observability is not None:
+                self._observability.record_ai_usage(
+                    prompt_tokens=ext_out.usage.prompt_tokens,
+                    completion_tokens=ext_out.usage.completion_tokens,
+                    estimated_cost_usd=ext_out.usage.estimated_cost_usd,
+                    success=True,
+                )
+            logger.info(
+                "AI extraction completed (provider=%s, model=%s, prompt_tokens=%s, completion_tokens=%s, cost_usd=%.6f)",
+                ext_out.provider_name,
+                ext_out.model_name,
+                ext_out.usage.prompt_tokens,
+                ext_out.usage.completion_tokens,
+                ext_out.usage.estimated_cost_usd,
+            )
 
         ext_repo = ExtractionRepository(session, job.firm_id)
         dup_inv = False
@@ -251,6 +287,7 @@ class AiDocumentService:
         ocr_provider: OcrProvider,
         model_provider: ModelProvider,
         job_dispatcher: BackgroundJobDispatcher,
+        observability: ObservabilityRegistry | None = None,
     ) -> None:
         self._session_factory = session_factory
         self._settings = settings
@@ -258,6 +295,19 @@ class AiDocumentService:
         self._ocr = ocr_provider
         self._model = model_provider
         self._dispatcher = job_dispatcher
+        self._observability = observability
+
+    def _build_handler(self, ctx: AuthContext) -> _DocumentExtractionJobHandler:
+        return _DocumentExtractionJobHandler(
+            settings=self._settings,
+            storage=self._storage,
+            ocr_provider=self._ocr,
+            model_provider=self._model,
+            actor_user_id=ctx.user_id,
+            actor_membership_id=ctx.active_membership_id,
+            actor_role=ctx.active_role_code or "member",
+            observability=self._observability,
+        )
 
     def trigger_processing(
         self,
@@ -278,6 +328,12 @@ class AiDocumentService:
                 raise PolicyViolationError(
                     f"Cannot process document with scan_status='{doc.scan_status}'; clean AV scan is required"
                 )
+            assert_external_ai_authorized(
+                ts,
+                firm_id=firm_id,
+                settings=self._settings,
+                model_provider=self._model,
+            )
             idem_key = f"doc-ai-{doc.id}-{doc.sha256_digest[:16]}"
             if doc.processing_status == "validated":
                 doc.processing_status = "queued"
@@ -295,15 +351,7 @@ class AiDocumentService:
 
         run_id: uuid.UUID | None = None
         if execute_synchronously and job.status in ("queued", "failed"):
-            handler = _DocumentExtractionJobHandler(
-                settings=self._settings,
-                storage=self._storage,
-                ocr_provider=self._ocr,
-                model_provider=self._model,
-                actor_user_id=ctx.user_id,
-                actor_membership_id=ctx.active_membership_id,
-                actor_role=ctx.active_role_code or "member",
-            )
+            handler = self._build_handler(ctx)
             self._dispatcher.execute(firm_id=firm_id, job_id=job.id, handler=handler)
             run_id = handler.created_run_id
 
@@ -332,15 +380,7 @@ class AiDocumentService:
             if job is None:
                 raise NotFoundError("Background job was not found")
 
-        handler = _DocumentExtractionJobHandler(
-            settings=self._settings,
-            storage=self._storage,
-            ocr_provider=self._ocr,
-            model_provider=self._model,
-            actor_user_id=ctx.user_id,
-            actor_membership_id=ctx.active_membership_id,
-            actor_role=ctx.active_role_code or "member",
-        )
+        handler = self._build_handler(ctx)
         self._dispatcher.execute(firm_id=firm_id, job_id=job_id, handler=handler)
 
         with tenant_session(self._session_factory, firm_id) as ts:

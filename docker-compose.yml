@@ -1,0 +1,312 @@
+name: clientvault
+
+networks:
+  clientvault_data:
+    driver: bridge
+    internal: true
+  clientvault_edge:
+    driver: bridge
+
+volumes:
+  clientvault_pgdata:
+  clientvault_evidence:
+  clientvault_clamav_db:
+  clientvault_ollama_models:
+  clientvault_caddy_data:
+  clientvault_caddy_config:
+
+services:
+  postgres:
+    image: postgres:15.10-alpine3.20
+    container_name: clientvault-postgres
+    restart: unless-stopped
+    networks:
+      - clientvault_data
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-clientvault}
+      POSTGRES_USER: ${POSTGRES_USER:-postgres}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+      POSTGRES_MIGRATOR_USER: ${POSTGRES_MIGRATOR_USER:-clientvault_migrator}
+      POSTGRES_MIGRATOR_PASSWORD: ${POSTGRES_MIGRATOR_PASSWORD:?Set POSTGRES_MIGRATOR_PASSWORD in .env}
+      CLIENTVAULT_APP_DB_USER: ${CLIENTVAULT_APP_DB_USER:-clientvault_app}
+      CLIENTVAULT_APP_DB_PASSWORD: ${CLIENTVAULT_APP_DB_PASSWORD:?Set CLIENTVAULT_APP_DB_PASSWORD in .env}
+      TZ: UTC
+    volumes:
+      - clientvault_pgdata:/var/lib/postgresql/data
+      - ./deploy/postgres/init-roles.sh:/docker-entrypoint-initdb.d/01-init-roles.sh:ro
+      - ${CLIENTVAULT_BACKUP_DIR:-./storage/backups}:/var/backups/clientvault
+    command:
+      - "postgres"
+      - "-c"
+      - "timezone=UTC"
+      - "-c"
+      - "max_connections=100"
+      - "-c"
+      - "shared_buffers=256MB"
+      - "-c"
+      - "log_connections=on"
+      - "-c"
+      - "log_disconnections=on"
+      - "-c"
+      - "password_encryption=scram-sha-256"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-postgres} -d ${POSTGRES_DB:-clientvault}"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 15s
+    mem_limit: 1g
+    cpus: "1.0"
+    security_opt:
+      - no-new-privileges:true
+
+  migrate:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    image: clientvault-backend:5.2.0
+    container_name: clientvault-migrate
+    restart: "no"
+    networks:
+      - clientvault_data
+    depends_on:
+      postgres:
+        condition: service_healthy
+    command: ["migrate"]
+    environment:
+      CLIENTVAULT_MIGRATOR_DATABASE_URL: postgresql+psycopg://${POSTGRES_MIGRATOR_USER:-clientvault_migrator}:${POSTGRES_MIGRATOR_PASSWORD:?Set POSTGRES_MIGRATOR_PASSWORD in .env}@postgres:5432/${POSTGRES_DB:-clientvault}
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=64m
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 512m
+    cpus: "0.5"
+
+  clamav:
+    image: clamav/clamav:1.4.1
+    container_name: clientvault-clamav
+    restart: unless-stopped
+    networks:
+      - clientvault_data
+    environment:
+      CLAMAV_NO_FRESHCLAMD: ${CLAMAV_NO_FRESHCLAMD:-false}
+      CLAMD_CONF_MaxFileSize: 50M
+      CLAMD_CONF_StreamMaxLength: 52M
+      CLAMD_CONF_TCPSocket: 3310
+      CLAMD_CONF_TCPAddr: 0.0.0.0
+      CLAMD_CONF_MaxThreads: 4
+    volumes:
+      - clientvault_clamav_db:/var/lib/clamav
+    healthcheck:
+      test: ["CMD", "/usr/local/bin/clamdcheck.sh"]
+      interval: 20s
+      timeout: 10s
+      retries: 12
+      start_period: 90s
+    mem_limit: 2g
+    cpus: "1.0"
+    security_opt:
+      - no-new-privileges:true
+
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    image: clientvault-backend:5.2.0
+    container_name: clientvault-backend
+    restart: unless-stopped
+    networks:
+      - clientvault_data
+      - clientvault_edge
+    depends_on:
+      postgres:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+      clamav:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:${BACKEND_PORT:-8000}:8000"
+    environment:
+      CLIENTVAULT_ENV: ${CLIENTVAULT_ENV:-production}
+      CLIENTVAULT_APP_NAME: ${CLIENTVAULT_APP_NAME:-ClientVault API}
+      CLIENTVAULT_APP_VERSION: ${CLIENTVAULT_APP_VERSION:-0.5.2}
+      CLIENTVAULT_LOG_LEVEL: ${CLIENTVAULT_LOG_LEVEL:-INFO}
+      CLIENTVAULT_LOG_FORMAT: ${CLIENTVAULT_LOG_FORMAT:-json}
+      CLIENTVAULT_DOCS_ENABLED: ${CLIENTVAULT_DOCS_ENABLED:-false}
+      CLIENTVAULT_CORS_ORIGINS: ${CLIENTVAULT_CORS_ORIGINS:-["http://localhost:3000"]}
+      CLIENTVAULT_TRUSTED_PROXY_CIDRS: ${CLIENTVAULT_TRUSTED_PROXY_CIDRS:-["172.16.0.0/12","10.0.0.0/8","127.0.0.1/32"]}
+      CLIENTVAULT_FORWARDED_ALLOW_IPS: ${CLIENTVAULT_FORWARDED_ALLOW_IPS:-127.0.0.1}
+      CLIENTVAULT_UVICORN_WORKERS: ${CLIENTVAULT_UVICORN_WORKERS:-1}
+      CLIENTVAULT_DATABASE_URL: postgresql+psycopg://${CLIENTVAULT_APP_DB_USER:-clientvault_app}:${CLIENTVAULT_APP_DB_PASSWORD:?Set CLIENTVAULT_APP_DB_PASSWORD in .env}@postgres:5432/${POSTGRES_DB:-clientvault}
+      DB_POOL_SIZE: ${DB_POOL_SIZE:-10}
+      DB_MAX_OVERFLOW: ${DB_MAX_OVERFLOW:-10}
+      DB_POOL_TIMEOUT_SECONDS: ${DB_POOL_TIMEOUT_SECONDS:-30}
+      DB_POOL_RECYCLE_SECONDS: ${DB_POOL_RECYCLE_SECONDS:-1800}
+      CLIENTVAULT_REDIS_URL: ${CLIENTVAULT_REDIS_URL:-}
+      CLIENTVAULT_REDIS_REQUIRED: ${CLIENTVAULT_REDIS_REQUIRED:-false}
+      CLIENTVAULT_RATE_LIMIT_REQUIRE_REDIS_IN_PROD: ${CLIENTVAULT_RATE_LIMIT_REQUIRE_REDIS_IN_PROD:-false}
+      CLIENTVAULT_SESSION_COOKIE_SECURE: ${CLIENTVAULT_SESSION_COOKIE_SECURE:-true}
+      CLIENTVAULT_SESSION_COOKIE_SAMESITE: ${CLIENTVAULT_SESSION_COOKIE_SAMESITE:-lax}
+      CLIENTVAULT_MFA_ENCRYPTION_KEY: ${CLIENTVAULT_MFA_ENCRYPTION_KEY:?Set CLIENTVAULT_MFA_ENCRYPTION_KEY in .env}
+      CLIENTVAULT_ENCRYPTION_KEY_ID: ${CLIENTVAULT_ENCRYPTION_KEY_ID:?Set CLIENTVAULT_ENCRYPTION_KEY_ID in .env}
+      CLIENTVAULT_EVIDENCE_STORAGE_BACKEND: configurable_fs
+      CLIENTVAULT_EVIDENCE_BASE_PATH: /var/lib/clientvault/evidence
+      CLIENTVAULT_BACKUP_DIR: /var/lib/clientvault/backups
+      CLIENTVAULT_AV_SCAN_ENABLED: ${CLIENTVAULT_AV_SCAN_ENABLED:-true}
+      CLIENTVAULT_AV_REQUIRE_DAEMON: ${CLIENTVAULT_AV_REQUIRE_DAEMON:-true}
+      CLIENTVAULT_AV_CONNECT_TIMEOUT_SECONDS: ${CLIENTVAULT_AV_CONNECT_TIMEOUT_SECONDS:-5.0}
+      CLIENTVAULT_AV_TIMEOUT_SECONDS: ${CLIENTVAULT_AV_TIMEOUT_SECONDS:-60.0}
+      CLIENTVAULT_AV_MAX_SCAN_BYTES: ${CLIENTVAULT_AV_MAX_SCAN_BYTES:-52428800}
+      CLIENTVAULT_CLAMD_HOST: clamav
+      CLIENTVAULT_CLAMD_PORT: 3310
+      CLIENTVAULT_OCR_PROVIDER: ${CLIENTVAULT_OCR_PROVIDER:-auto}
+      CLIENTVAULT_OCR_LANGUAGE: ${CLIENTVAULT_OCR_LANGUAGE:-eng}
+      CLIENTVAULT_OCR_PDF_DPI: ${CLIENTVAULT_OCR_PDF_DPI:-200}
+      CLIENTVAULT_OCR_TIMEOUT_SECONDS: ${CLIENTVAULT_OCR_TIMEOUT_SECONDS:-30.0}
+      CLIENTVAULT_AI_PROVIDER: ${CLIENTVAULT_AI_PROVIDER:-disabled}
+      CLIENTVAULT_AI_FALLBACK_PROVIDER: ${CLIENTVAULT_AI_FALLBACK_PROVIDER:-none}
+      CLIENTVAULT_AI_ALLOW_EXTERNAL_PROVIDER: ${CLIENTVAULT_AI_ALLOW_EXTERNAL_PROVIDER:-false}
+      CLIENTVAULT_AI_REQUIRE_FIRM_CONSENT: ${CLIENTVAULT_AI_REQUIRE_FIRM_CONSENT:-true}
+      CLIENTVAULT_EXTERNAL_AI_BASE_URL: ${CLIENTVAULT_EXTERNAL_AI_BASE_URL:-https://api.openai.com}
+      CLIENTVAULT_EXTERNAL_AI_API_KEY: ${CLIENTVAULT_EXTERNAL_AI_API_KEY:-}
+      CLIENTVAULT_ANTHROPIC_BASE_URL: ${CLIENTVAULT_ANTHROPIC_BASE_URL:-https://api.anthropic.com}
+      CLIENTVAULT_ANTHROPIC_API_KEY: ${CLIENTVAULT_ANTHROPIC_API_KEY:-}
+      CLIENTVAULT_OLLAMA_BASE_URL: ${CLIENTVAULT_OLLAMA_BASE_URL:-http://ollama:11434}
+      CLIENTVAULT_AI_EXTRACTION_MODEL: ${CLIENTVAULT_AI_EXTRACTION_MODEL:-gpt-4o-mini}
+      CLIENTVAULT_AI_ANALYSIS_MODEL: ${CLIENTVAULT_AI_ANALYSIS_MODEL:-gpt-4o-mini}
+      CLIENTVAULT_AI_REQUEST_TIMEOUT_SECONDS: ${CLIENTVAULT_AI_REQUEST_TIMEOUT_SECONDS:-60.0}
+      CLIENTVAULT_AI_MAX_RETRIES: ${CLIENTVAULT_AI_MAX_RETRIES:-2}
+    volumes:
+      - clientvault_evidence:/var/lib/clientvault/evidence
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=256m
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 1536m
+    cpus: "1.5"
+
+  frontend:
+    build:
+      context: .
+      dockerfile: Dockerfile.frontend
+      args:
+        NEXT_PUBLIC_API_BASE_URL: ${NEXT_PUBLIC_API_BASE_URL:-/api/v1}
+    image: clientvault-frontend:5.2.0
+    container_name: clientvault-frontend
+    restart: unless-stopped
+    networks:
+      - clientvault_edge
+    depends_on:
+      backend:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:${FRONTEND_PORT:-3000}:3000"
+    environment:
+      NODE_ENV: production
+      NEXT_TELEMETRY_DISABLED: "1"
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=64m
+      - /app/.next/cache:rw,noexec,nosuid,size=64m
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 512m
+    cpus: "0.75"
+
+  # Optional Redis service (enable with: docker compose --profile redis up -d)
+  # Only needed for multi-worker distributed atomic Lua rate limiting.
+  redis:
+    image: redis:7.4.2-alpine3.20
+    container_name: clientvault-redis
+    profiles: ["redis"]
+    restart: unless-stopped
+    networks:
+      - clientvault_data
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD:-}
+    entrypoint:
+      - "sh"
+      - "-c"
+      - |
+        if [ -z "$${REDIS_PASSWORD}" ]; then
+          echo "ERROR: REDIS_PASSWORD must be set in .env when using the redis profile" >&2
+          exit 1
+        fi
+        exec redis-server --requirepass "$${REDIS_PASSWORD}" --maxmemory 256mb --maxmemory-policy noeviction --save "" --appendonly no
+    healthcheck:
+      test: ["CMD-SHELL", "REDISCLI_AUTH=\"${REDIS_PASSWORD}\" redis-cli ping | grep -q PONG"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 320m
+    cpus: "0.5"
+
+  # Optional Ollama local inference service (enable with: docker compose --profile ollama up -d)
+  # Not required for standard deployment (external LLM API is primary).
+  ollama:
+    image: ollama/ollama:0.5.7
+    container_name: clientvault-ollama
+    profiles: ["ollama"]
+    restart: unless-stopped
+    networks:
+      - clientvault_data
+    environment:
+      OLLAMA_NUM_PARALLEL: "1"
+      OLLAMA_MAX_LOADED_MODELS: "1"
+    volumes:
+      - clientvault_ollama_models:/root/.ollama
+    healthcheck:
+      test: ["CMD", "ollama", "list"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 4g
+    cpus: "2.0"
+
+  # Optional TLS reverse proxy (enable with: docker compose --profile proxy up -d)
+  proxy:
+    image: caddy:2.8.4-alpine
+    container_name: clientvault-proxy
+    profiles: ["proxy"]
+    restart: unless-stopped
+    networks:
+      - clientvault_edge
+    depends_on:
+      backend:
+        condition: service_healthy
+      frontend:
+        condition: service_healthy
+    ports:
+      - "80:80"
+      - "443:443"
+    environment:
+      CLIENTVAULT_DOMAIN: ${CLIENTVAULT_DOMAIN:-localhost}
+    volumes:
+      - ./deploy/caddy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - clientvault_caddy_data:/data
+      - clientvault_caddy_config:/config
+    cap_drop:
+      - ALL
+    cap_add:
+      - NET_BIND_SERVICE
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 256m
+    cpus: "0.5"

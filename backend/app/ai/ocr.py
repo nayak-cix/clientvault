@@ -445,11 +445,57 @@ class TesseractOcrProvider:
         pdftoppm_binary: str | None = None,
         timeout_seconds: float = 30.0,
         dpi: int = 200,
+        language: str = "eng",
+        max_image_bytes: int = 52_428_800,
     ) -> None:
+        if not re.fullmatch(r"[A-Za-z0-9_+]+", language):
+            raise ValidationError("Invalid OCR language specifier")
         self._tesseract = tesseract_binary if tesseract_binary is not None else shutil.which("tesseract")
         self._pdftoppm = pdftoppm_binary if pdftoppm_binary is not None else shutil.which("pdftoppm")
         self._timeout_seconds = timeout_seconds
         self._dpi = dpi
+        self._language = language
+        self._max_image_bytes = max_image_bytes
+
+    def health_check(self) -> dict[str, Any]:
+        """Return sanitized availability of Tesseract OCR and Poppler pdftoppm."""
+        tess_ok = bool(self._tesseract and Path(self._tesseract).exists())
+        poppler_ok = bool(self._pdftoppm and Path(self._pdftoppm).exists())
+        tess_version = None
+        langs: list[str] = []
+        if tess_ok and self._tesseract:
+            try:
+                v = subprocess.run(
+                    [self._tesseract, "--version"],
+                    capture_output=True,
+                    text=True,
+                    timeout=3.0,
+                    check=False,
+                )
+                first_line = (v.stdout or v.stderr or "").splitlines()
+                tess_version = first_line[0].strip() if first_line else None
+                lg = subprocess.run(
+                    [self._tesseract, "--list-langs"],
+                    capture_output=True,
+                    text=True,
+                    timeout=3.0,
+                    check=False,
+                )
+                langs = [
+                    ln.strip()
+                    for ln in (lg.stdout or "").splitlines()[1:]
+                    if ln.strip()
+                ]
+            except (subprocess.SubprocessError, OSError):
+                tess_ok = False
+        return {
+            "tesseract_available": tess_ok,
+            "tesseract_version": tess_version,
+            "poppler_available": poppler_ok,
+            "configured_language": self._language,
+            "language_installed": self._language in langs if langs else False,
+            "dpi": self._dpi,
+        }
 
     def extract_document(
         self,
@@ -459,6 +505,10 @@ class TesseractOcrProvider:
         filename: str,
         max_pages: int = 200,
     ) -> OcrNormalizedDocument:
+        if len(content) > self._max_image_bytes:
+            raise ValidationError(
+                f"Document size ({len(content)} bytes) exceeds OCR processing limit ({self._max_image_bytes} bytes)"
+            )
         start = time.perf_counter()
         warnings: list[str] = []
         pages: list[OcrPage] = []
@@ -530,7 +580,16 @@ class TesseractOcrProvider:
                     pre_img = _preprocess_image_for_ocr(raw_img)
                     try:
                         proc = subprocess.run(
-                            [self._tesseract, str(pre_img), "stdout", "--psm", "6", "tsv"],
+                            [
+                                self._tesseract,
+                                str(pre_img),
+                                "stdout",
+                                "-l",
+                                self._language,
+                                "--psm",
+                                "6",
+                                "tsv",
+                            ],
                             capture_output=True,
                             text=True,
                             timeout=self._timeout_seconds,
@@ -594,6 +653,12 @@ class CompositeOcrProvider:
         if tess_path and Path(tess_path).exists():
             return "composite_local_ocr"
         return self._deterministic.provider_name
+
+    def health_check(self) -> dict[str, Any]:
+        fn = getattr(self._optical, "health_check", None)
+        if callable(fn):
+            return fn()
+        return {"tesseract_available": False, "poppler_available": False}
 
     def extract_document(
         self,
