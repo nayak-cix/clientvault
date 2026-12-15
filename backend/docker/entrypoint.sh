@@ -6,11 +6,11 @@ mode="${1:-api}"
 case "$mode" in
   api)
     # Validate environment & fail fast before binding socket (never prints secret values)
-    python -c "from app.core.config import get_settings; s = get_settings(); print('Config validated:', s.safe_summary())"
-    exec python -m uvicorn app.main:create_app \
+    "${PYTHON_BIN:-python}" -c "from app.core.config import get_settings; s = get_settings(); print('Config validated:', s.safe_summary())"
+    exec "${PYTHON_BIN:-python}" -m uvicorn app.main:create_app \
       --factory \
-      --host 0.0.0.0 \
-      --port 8000 \
+      --host "${CLIENTVAULT_BIND_HOST:-0.0.0.0}" \
+      --port "${CLIENTVAULT_PORT:-8000}" \
       --workers "${CLIENTVAULT_UVICORN_WORKERS:-1}" \
       --timeout-graceful-shutdown 30 \
       --proxy-headers \
@@ -21,7 +21,7 @@ case "$mode" in
       echo "ERROR: CLIENTVAULT_MIGRATOR_DATABASE_URL must be set for migrations." >&2
       exit 1
     fi
-    exec python -m alembic upgrade head
+    exec "${PYTHON_BIN:-python}" -m alembic upgrade head
     ;;
   *)
     exec "$@"

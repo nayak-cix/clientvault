@@ -2,6 +2,7 @@
 
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
+import { ClientVaultSignature } from './ClientVaultLogo';
 
 export default function Footer() {
   const pathname = usePathname();
@@ -12,72 +13,71 @@ export default function Footer() {
 
   return (
     <footer className="site-footer">
-      <div className="page-width">
+      {/* Subtle oversized architectural contour lines in background */}
+      <svg
+        className="footer-contour-art"
+        viewBox="0 0 1440 620"
+        fill="none"
+        preserveAspectRatio="xMidYMid slice"
+        aria-hidden="true"
+      >
+        <path
+          d="M-120 420 C 220 140, 560 540, 960 220 C 1220 10, 1420 160, 1580 80"
+          stroke="currentColor"
+          strokeWidth="1.2"
+        />
+        <path
+          d="M-80 510 C 310 210, 650 580, 1080 280 C 1310 120, 1450 220, 1580 170"
+          stroke="currentColor"
+          strokeWidth="1"
+        />
+        <circle cx="1140" cy="240" r="340" stroke="currentColor" strokeWidth="1" />
+        <circle cx="1140" cy="240" r="460" stroke="currentColor" strokeWidth="0.85" />
+      </svg>
+
+      {/* Soft restrained bottom gradient illumination (peach, muted rose, lavender) */}
+      <div className="footer-glow" aria-hidden="true" />
+
+      <div className="page-width footer-inner">
         <div className="footer-columns">
           <div className="footer-col">
-            <h3>Platform</h3>
-            <Link href="/">Overview</Link>
-            <Link href="/#features">Features</Link>
-            <Link href="/how-it-works">How it works</Link>
-            <Link href="/pricing">Pricing &amp; pilot</Link>
+            <h3>Explore</h3>
+            <Link href="/">About</Link>
+            <Link href="/capabilities">Capabilities</Link>
+            <Link href="/how-it-works">How It Works</Link>
+            <Link href="/pricing">Pricing</Link>
           </div>
 
           <div className="footer-col">
-            <h3>Capabilities</h3>
-            <Link href="/how-it-works#reconciliation">Account reconciliation</Link>
-            <Link href="/how-it-works#exceptions">Exception intelligence</Link>
-            <Link href="/how-it-works#close-readiness">Close readiness</Link>
-            <Link href="/how-it-works#workflows">Approval workflows</Link>
-          </div>
-
-          <div className="footer-col">
-            <h3>Governance</h3>
-            <Link href="/#security">Security &amp; control</Link>
-            <Link href="/#security">Deployment model</Link>
+            <h3>Connect</h3>
+            <Link href="/contact">Request a pilot</Link>
             <Link href="/firm-access">Firm access</Link>
+            <a href="mailto:hello@clientvault.example">Email ClientVault</a>
           </div>
 
           <div className="footer-col">
-            <h3>Company</h3>
-            <Link href="/contact">Contact us</Link>
-            <Link href="/contact">Request a discussion</Link>
+            <h3>Contact</h3>
+            <Link href="/contact">Reach out</Link>
             <a href="mailto:hello@clientvault.example">hello@clientvault.example</a>
-            <span className="footer-location">India</span>
           </div>
         </div>
 
-        <div className="footer-divider" />
+        <div className="footer-wordmark-stage">
+          <Link href="/" className="footer-wordmark-link" aria-label="ClientVault home">
+            <ClientVaultSignature />
+          </Link>
+        </div>
 
-        <div className="footer-bottom-grid">
-          <div className="footer-brand-block">
-            <Link className="wordmark footer-wordmark" href="/" aria-label="ClientVault home">
-              <span className="wordmark-mark" aria-hidden="true">
-                <svg width="20" height="20" viewBox="0 0 24 24" fill="none">
-                  <rect x="2.5" y="2.5" width="19" height="19" rx="5.5" stroke="currentColor" strokeWidth="2" />
-                  <path d="M8.5 12.2 11 14.7 15.8 9.6" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
-                </svg>
-              </span>
-              <span className="wordmark-text">ClientVault</span>
-            </Link>
-            <p className="footer-tagline">
-              AI-powered financial close automation and exception intelligence for accounting and bookkeeping firms.
-            </p>
-          </div>
-
-          <div className="footer-legal-copy">
-            <p className="footer-copyright">
-              &copy; {new Date().getFullYear()} ClientVault. All rights reserved.
-            </p>
-            <p className="footer-disclaimer">
-              ClientVault supports financial close workflows and exception investigation. Financial adjustments, journal entries, and statutory approvals remain subject to authorised human review.
-            </p>
-          </div>
-
-          <nav className="footer-legal-links" aria-label="Governance and legal navigation">
-            <Link href="/#security">Security &amp; Governance</Link>
-            <Link href="/pricing">Evaluation Scope</Link>
+        <div className="footer-legal-strip">
+          <nav className="footer-legal-links" aria-label="Legal and governance links">
             <Link href="/contact">Privacy &amp; Legal Enquiries</Link>
+            <Link href="/#trust">Security &amp; Governance</Link>
+            <Link href="/pricing">Evaluation Scope</Link>
           </nav>
+
+          <p className="footer-copyright">
+            &copy; {new Date().getFullYear()} ClientVault. All rights reserved.
+          </p>
         </div>
       </div>
     </footer>

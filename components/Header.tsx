@@ -3,36 +3,165 @@
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { useEffect, useRef, useState } from 'react';
+import ClientVaultLogo from './ClientVaultLogo';
 
-const navLinks = [
-  { href: '/#features', label: 'Features' },
-  { href: '/how-it-works', label: 'How it works' },
-  { href: '/pricing', label: 'Pricing' },
-  { href: '/contact', label: 'Contact' },
+type MenuCategoryId = 'platform' | 'resources' | 'company';
+
+interface MenuItem {
+  label: string;
+  description: string;
+  href: string;
+}
+
+interface MenuCategory {
+  id: MenuCategoryId;
+  label: string;
+  summary: string;
+  items: MenuItem[];
+}
+
+const menuCategories: MenuCategory[] = [
+  {
+    id: 'platform',
+    label: 'Platform',
+    summary: 'Three connected workspaces for month-end close control.',
+    items: [
+      {
+        label: 'Financial Reconciliation',
+        description: 'Cross-system matching across ledgers, bank feeds, AP & settlements.',
+        href: '/capabilities#reconciliation',
+      },
+      {
+        label: 'Exception Investigation',
+        description: 'Grouped discrepancies with linked invoices, remittances & root cause.',
+        href: '/capabilities#exceptions',
+      },
+      {
+        label: 'Financial Close Governance',
+        description: 'Readiness dependencies, partner approval gates & audit history.',
+        href: '/capabilities#close-readiness',
+      },
+      {
+        label: 'Interactive Workbench',
+        description: 'Explore the firm portal demonstration with illustrative records.',
+        href: '/firm-access?mode=demo',
+      },
+    ],
+  },
+  {
+    id: 'resources',
+    label: 'Resources',
+    summary: 'Workflow architecture, platform scope, and firm evaluation.',
+    items: [
+      {
+        label: 'How It Works',
+        description: 'Four-stage intake, comparison, investigation, and sign-off workflow.',
+        href: '/how-it-works',
+      },
+      {
+        label: 'Capabilities',
+        description: 'Complete overview of reconciliation, exceptions, and close control.',
+        href: '/capabilities',
+      },
+      {
+        label: 'Contact',
+        description: 'Arrange a product walkthrough or discuss pilot requirements.',
+        href: '/contact',
+      },
+    ],
+  },
+  {
+    id: 'company',
+    label: 'Company',
+    summary: 'Adoption model, deployment governance, and firm access.',
+    items: [
+      {
+        label: 'Overview',
+        description: 'ClientVault positioning, security layers, and firm-hosted approach.',
+        href: '/',
+      },
+      {
+        label: 'Pricing',
+        description: 'Pilot evaluation, firm-wide rollout, and deployment assessment.',
+        href: '/pricing',
+      },
+      {
+        label: 'Firm Access',
+        description: 'Sign in to an authorised accounting firm close workspace.',
+        href: '/firm-access',
+      },
+      {
+        label: 'Contact',
+        description: 'Speak with the ClientVault team about commercial scope.',
+        href: '/contact',
+      },
+    ],
+  },
 ];
+
+function CategoryIcon({ id }: { id: MenuCategoryId }) {
+  if (id === 'platform') {
+    return (
+      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+        <rect x="3" y="3" width="8" height="8" rx="1.5" stroke="currentColor" strokeWidth="1.75" />
+        <rect x="13" y="3" width="8" height="8" rx="1.5" stroke="currentColor" strokeWidth="1.75" />
+        <rect x="3" y="13" width="8" height="8" rx="1.5" stroke="currentColor" strokeWidth="1.75" />
+        <rect x="13" y="13" width="8" height="8" rx="1.5" stroke="currentColor" strokeWidth="1.75" />
+      </svg>
+    );
+  }
+  if (id === 'resources') {
+    return (
+      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+        <path d="M4 6h16M4 12h10M4 18h14" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" />
+      </svg>
+    );
+  }
+  return (
+    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+      <circle cx="12" cy="8" r="4" stroke="currentColor" strokeWidth="1.75" />
+      <path d="M5 20a7 7 0 0 1 14 0" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" />
+    </svg>
+  );
+}
 
 export default function Header() {
   const pathname = usePathname();
   const [hidden, setHidden] = useState(false);
   const [scrolled, setScrolled] = useState(false);
+  const [activeMenu, setActiveMenu] = useState<MenuCategoryId | null>(null);
   const [mobileOpen, setMobileOpen] = useState(false);
+  const [expandedGroups, setExpandedGroups] = useState<MenuCategoryId[]>(['platform']);
+
+  const shellRef = useRef<HTMLDivElement | null>(null);
+  const closeTimerRef = useRef<number | null>(null);
   const lastScrollY = useRef(0);
   const ticking = useRef(false);
-  const mobileOpenRef = useRef(false);
+  const overlayOpenRef = useRef(false);
 
   const isInternalRoute =
     pathname?.startsWith('/dashboard') || pathname?.startsWith('/firm-access');
 
   useEffect(() => {
-    mobileOpenRef.current = mobileOpen;
-    if (mobileOpen) {
+    overlayOpenRef.current = mobileOpen || activeMenu !== null;
+    if (mobileOpen || activeMenu !== null) {
       setHidden(false);
     }
-  }, [mobileOpen]);
+  }, [mobileOpen, activeMenu]);
 
   useEffect(() => {
+    setActiveMenu(null);
     setMobileOpen(false);
   }, [pathname]);
+
+  useEffect(() => {
+    if (!mobileOpen) return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => {
+      document.body.style.overflow = prevOverflow;
+    };
+  }, [mobileOpen]);
 
   useEffect(() => {
     if (isInternalRoute) return;
@@ -46,9 +175,9 @@ export default function Header() {
 
       setScrolled(currentY > 12);
 
-      if (mobileOpenRef.current || currentY <= 48) {
+      if (overlayOpenRef.current || currentY <= 48) {
         setHidden(false);
-      } else if (currentY > 96 && delta > 8) {
+      } else if (currentY > 110 && delta > 8) {
         setHidden(true);
       } else if (delta < -6) {
         setHidden(false);
@@ -67,119 +196,373 @@ export default function Header() {
 
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
+        setActiveMenu(null);
         setMobileOpen(false);
+      }
+    };
+
+    const onPointerDown = (event: MouseEvent) => {
+      if (shellRef.current && !shellRef.current.contains(event.target as Node)) {
+        setActiveMenu(null);
+      }
+    };
+
+    const onResize = () => {
+      if (window.innerWidth >= 1024) {
+        setMobileOpen(false);
+      } else {
+        setActiveMenu(null);
       }
     };
 
     window.addEventListener('scroll', onScroll, { passive: true });
     window.addEventListener('keydown', onKeyDown);
+    document.addEventListener('mousedown', onPointerDown);
+    window.addEventListener('resize', onResize);
 
     return () => {
       window.removeEventListener('scroll', onScroll);
       window.removeEventListener('keydown', onKeyDown);
+      document.removeEventListener('mousedown', onPointerDown);
+      window.removeEventListener('resize', onResize);
     };
   }, [isInternalRoute]);
+
+  useEffect(() => {
+    return () => {
+      if (closeTimerRef.current !== null) {
+        window.clearTimeout(closeTimerRef.current);
+      }
+    };
+  }, []);
 
   if (isInternalRoute) {
     return null;
   }
 
+  function clearCloseTimer() {
+    if (closeTimerRef.current !== null) {
+      window.clearTimeout(closeTimerRef.current);
+      closeTimerRef.current = null;
+    }
+  }
+
+  function scheduleClose() {
+    clearCloseTimer();
+    closeTimerRef.current = window.setTimeout(() => {
+      setActiveMenu(null);
+    }, 180);
+  }
+
+  function handleTriggerClick(id: MenuCategoryId) {
+    clearCloseTimer();
+    setActiveMenu((prev) => (prev === id ? null : id));
+  }
+
+  function handleTriggerEnter(id: MenuCategoryId) {
+    if (typeof window !== 'undefined' && window.innerWidth < 1024) return;
+    clearCloseTimer();
+    setActiveMenu(id);
+  }
+
+  function toggleMobileGroup(id: MenuCategoryId) {
+    setExpandedGroups((prev) =>
+      prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]
+    );
+  }
+
+  const currentCategory =
+    menuCategories.find((c) => c.id === activeMenu) ?? menuCategories[0];
+
+  const isCategoryRouteActive = (id: MenuCategoryId) => {
+    if (id === 'platform') return pathname === '/capabilities';
+    if (id === 'resources') return pathname === '/how-it-works' || pathname === '/contact';
+    return pathname === '/';
+  };
+
   return (
-    <header
-      className={`site-header${hidden ? ' is-hidden' : ''}${scrolled ? ' is-scrolled' : ''}`}
-      onFocusCapture={() => setHidden(false)}
-    >
-      <div className="page-width header-inner">
-        <div className="header-left">
-          <Link className="wordmark" href="/" aria-label="ClientVault home">
-            <span className="wordmark-mark" aria-hidden="true">
-              <svg width="20" height="20" viewBox="0 0 24 24" fill="none">
-                <rect x="2.5" y="2.5" width="19" height="19" rx="5.5" stroke="currentColor" strokeWidth="2" />
-                <path d="M8.5 12.2 11 14.7 15.8 9.6" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
-              </svg>
-            </span>
-            <span className="wordmark-text">ClientVault</span>
-          </Link>
-
-          <nav className="main-nav" aria-label="Main navigation">
-            {navLinks.map((link) => {
-              const active = pathname === link.href;
-
-              return (
-                <Link
-                  key={link.href}
-                  href={link.href}
-                  className={active ? 'nav-link active' : 'nav-link'}
-                >
-                  {link.label}
-                </Link>
-              );
-            })}
-          </nav>
-        </div>
-
-        <div className="header-actions">
-          <Link className="firm-access-link" href="/firm-access">
-            Firm access
-          </Link>
-          <Link className="nav-cta" href="/contact">
-            Request pilot
-          </Link>
-          <button
-            type="button"
-            className="mobile-menu-toggle"
-            aria-expanded={mobileOpen}
-            aria-controls="mobile-navigation"
-            aria-label={mobileOpen ? 'Close navigation menu' : 'Open navigation menu'}
-            onClick={() => setMobileOpen((prev) => !prev)}
-          >
-            <span className={`hamburger-bars${mobileOpen ? ' is-open' : ''}`} aria-hidden="true">
-              <span />
-              <span />
-              <span />
-            </span>
-          </button>
-        </div>
-      </div>
-
-      <div
-        id="mobile-navigation"
-        className={`mobile-drawer${mobileOpen ? ' is-open' : ''}`}
-        hidden={!mobileOpen}
+    <>
+      <header
+        className={`site-header${hidden ? ' is-hidden' : ''}${scrolled ? ' is-scrolled' : ''}`}
+        onFocusCapture={() => setHidden(false)}
       >
-        <nav className="page-width mobile-nav-list" aria-label="Mobile navigation">
-          {navLinks.map((link) => {
-            const active = pathname === link.href;
+        <div
+          ref={shellRef}
+          className="nav-shell"
+          onMouseLeave={scheduleClose}
+          onMouseEnter={clearCloseTimer}
+        >
+          <div className="nav-capsule">
+            <Link
+              className="wordmark"
+              href="/"
+              aria-label="ClientVault home"
+              onClick={() => setActiveMenu(null)}
+            >
+              <ClientVaultLogo tone="light" size={28} />
+            </Link>
 
-            return (
+            <nav className="main-nav" aria-label="Main navigation">
+              {menuCategories.map((cat) => {
+                const isOpen = activeMenu === cat.id;
+                const isRouteActive = isCategoryRouteActive(cat.id);
+
+                return (
+                  <button
+                    key={cat.id}
+                    type="button"
+                    className={`nav-trigger${isOpen ? ' is-open' : ''}${
+                      isRouteActive ? ' active' : ''
+                    }`}
+                    aria-expanded={isOpen}
+                    aria-controls="desktop-mega-menu"
+                    onClick={() => handleTriggerClick(cat.id)}
+                    onMouseEnter={() => handleTriggerEnter(cat.id)}
+                  >
+                    <span>{cat.label}</span>
+                    <svg
+                      className={`nav-chevron${isOpen ? ' is-open' : ''}`}
+                      width="13"
+                      height="13"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="2"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                      aria-hidden="true"
+                    >
+                      <path d="m6 9 6 6 6-6" />
+                    </svg>
+                  </button>
+                );
+              })}
+
               <Link
-                key={link.href}
-                href={link.href}
-                className={active ? 'mobile-nav-link active' : 'mobile-nav-link'}
+                href="/pricing"
+                className={pathname === '/pricing' ? 'nav-link active' : 'nav-link'}
+                onMouseEnter={clearCloseTimer}
+                onClick={() => setActiveMenu(null)}
+              >
+                Pricing
+              </Link>
+            </nav>
+
+            <div className="header-actions">
+              <Link
+                className="firm-access-link"
+                href="/firm-access"
+                onClick={() => setActiveMenu(null)}
+              >
+                Firm access
+              </Link>
+              <Link
+                className="nav-cta"
+                href="/contact"
+                onClick={() => setActiveMenu(null)}
+              >
+                Request pilot
+              </Link>
+
+              <button
+                type="button"
+                className="mobile-menu-toggle"
+                aria-expanded={mobileOpen}
+                aria-controls="mobile-navigation-overlay"
+                aria-label={mobileOpen ? 'Close navigation menu' : 'Open navigation menu'}
+                onClick={() => {
+                  setActiveMenu(null);
+                  setMobileOpen((prev) => !prev);
+                }}
+              >
+                <span
+                  className={`hamburger-bars${mobileOpen ? ' is-open' : ''}`}
+                  aria-hidden="true"
+                >
+                  <span />
+                  <span />
+                  <span />
+                </span>
+              </button>
+            </div>
+          </div>
+
+          {/* Desktop Floating Mega Menu */}
+          {activeMenu !== null && (
+            <div
+              id="desktop-mega-menu"
+              className="mega-menu"
+              role="region"
+              aria-label={`${currentCategory.label} navigation`}
+            >
+              <div className="mega-rail" role="tablist" aria-label="Menu sections">
+                {menuCategories.map((cat) => {
+                  const selected = cat.id === currentCategory.id;
+                  return (
+                    <button
+                      key={cat.id}
+                      type="button"
+                      role="tab"
+                      aria-selected={selected}
+                      className={`mega-rail-btn${selected ? ' is-active' : ''}`}
+                      onClick={() => setActiveMenu(cat.id)}
+                      onMouseEnter={() => setActiveMenu(cat.id)}
+                    >
+                      <span className="mega-rail-icon">
+                        <CategoryIcon id={cat.id} />
+                      </span>
+                      <span>{cat.label}</span>
+                    </button>
+                  );
+                })}
+              </div>
+
+              <div className="mega-content" role="tabpanel">
+                <div className="mega-content-head">
+                  <strong>{currentCategory.label}</strong>
+                  <span>{currentCategory.summary}</span>
+                </div>
+
+                <div className="mega-links-grid">
+                  {currentCategory.items.map((item) => (
+                    <Link
+                      key={`${currentCategory.id}-${item.label}`}
+                      href={item.href}
+                      className="mega-item-link"
+                      onClick={() => setActiveMenu(null)}
+                    >
+                      <strong>{item.label}</strong>
+                      <span>{item.description}</span>
+                    </Link>
+                  ))}
+                </div>
+              </div>
+            </div>
+          )}
+        </div>
+      </header>
+
+      {/* Mobile & Tablet Full-Screen Rounded Navigation Overlay */}
+      {mobileOpen && (
+        <div
+          id="mobile-navigation-overlay"
+          className="mobile-overlay"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Mobile navigation"
+        >
+          <div className="mobile-sheet">
+            <div className="mobile-sheet-header">
+              <Link
+                href="/"
+                className="wordmark"
+                aria-label="ClientVault home"
                 onClick={() => setMobileOpen(false)}
               >
-                {link.label}
+                <ClientVaultLogo tone="light" size={28} />
               </Link>
-            );
-          })}
-          <div className="mobile-drawer-actions">
-            <Link
-              className="firm-access-link"
-              href="/firm-access"
-              onClick={() => setMobileOpen(false)}
-            >
-              Firm access
-            </Link>
-            <Link
-              className="nav-cta"
-              href="/contact"
-              onClick={() => setMobileOpen(false)}
-            >
-              Request pilot
-            </Link>
+
+              <div className="mobile-sheet-controls">
+                <Link
+                  href="/contact"
+                  className="nav-cta"
+                  onClick={() => setMobileOpen(false)}
+                >
+                  Request pilot
+                </Link>
+                <button
+                  type="button"
+                  className="mobile-close-btn"
+                  aria-label="Close navigation menu"
+                  onClick={() => setMobileOpen(false)}
+                >
+                  <svg
+                    width="18"
+                    height="18"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="2"
+                    strokeLinecap="round"
+                    aria-hidden="true"
+                  >
+                    <path d="M18 6 6 18M6 6l12 12" />
+                  </svg>
+                </button>
+              </div>
+            </div>
+
+            <nav className="mobile-sheet-body" aria-label="Mobile accordion navigation">
+              {menuCategories.map((cat) => {
+                const isExpanded = expandedGroups.includes(cat.id);
+                const panelId = `mobile-acc-${cat.id}`;
+                return (
+                  <div key={cat.id} className="mobile-acc-group">
+                    <button
+                      type="button"
+                      className="mobile-acc-trigger"
+                      aria-expanded={isExpanded}
+                      aria-controls={panelId}
+                      onClick={() => toggleMobileGroup(cat.id)}
+                    >
+                      <span>{cat.label}</span>
+                      <svg
+                        className={`mobile-acc-chevron${isExpanded ? ' is-open' : ''}`}
+                        width="18"
+                        height="18"
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        strokeWidth="1.9"
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                        aria-hidden="true"
+                      >
+                        <path d="m6 9 6 6 6-6" />
+                      </svg>
+                    </button>
+
+                    <div
+                      id={panelId}
+                      className="mobile-acc-panel"
+                      hidden={!isExpanded}
+                    >
+                      {cat.items.map((item) => (
+                        <Link
+                          key={`${cat.id}-m-${item.label}`}
+                          href={item.href}
+                          className="mobile-acc-link"
+                          onClick={() => setMobileOpen(false)}
+                        >
+                          <strong>{item.label}</strong>
+                          <span>{item.description}</span>
+                        </Link>
+                      ))}
+                    </div>
+                  </div>
+                );
+              })}
+
+              <div className="mobile-standalone-links">
+                <Link
+                  href="/pricing"
+                  className="mobile-standalone-link"
+                  onClick={() => setMobileOpen(false)}
+                >
+                  Pricing
+                </Link>
+                <Link
+                  href="/firm-access"
+                  className="mobile-standalone-link"
+                  onClick={() => setMobileOpen(false)}
+                >
+                  Firm access
+                </Link>
+              </div>
+            </nav>
           </div>
-        </nav>
-      </div>
-    </header>
+        </div>
+      )}
+    </>
   );
 }

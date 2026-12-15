@@ -13,7 +13,9 @@ import {
 interface InvestigationPanelProps {
   item: ExceptionItem | null;
   role: UserRole;
+  isLiveMode: boolean;
   auditEvents: AuditEvent[];
+  busy?: boolean;
   onClose: () => void;
   onAssign: (id: string, assignee: string) => void;
   onClassify: (id: string, classification: ExceptionClassification) => void;
@@ -21,13 +23,15 @@ interface InvestigationPanelProps {
     id: string,
     actionType: 'request_evidence' | 'mark_reviewed' | 'approve' | 'escalate',
     note: string
-  ) => string | null;
+  ) => Promise<string | null> | string | null;
 }
 
 export default function InvestigationPanel({
   item,
   role,
+  isLiveMode,
   auditEvents,
+  busy = false,
   onClose,
   onAssign,
   onClassify,
@@ -57,11 +61,11 @@ export default function InvestigationPanel({
   const canApprove = role === 'partner';
   const isAlreadyApproved = item.status === 'Approved';
 
-  function triggerAction(
+  async function triggerAction(
     type: 'request_evidence' | 'mark_reviewed' | 'approve' | 'escalate'
   ) {
     setActionError('');
-    const err = onAction(item!.id, type, note.trim());
+    const err = await onAction(item!.id, type, note.trim());
     if (err) {
       setActionError(err);
     } else {
@@ -111,19 +115,19 @@ export default function InvestigationPanel({
       {/* Financial context bar */}
       <div className={styles.drawerContextGrid}>
         <div>
-          <span>IMPACT ({item.currency})</span>
+          <span>Impact ({item.currency})</span>
           <strong className={styles.tabular}>{item.amountFormatted}</strong>
         </div>
         <div>
-          <span>MATERIALITY</span>
+          <span>Materiality</span>
           <strong>{item.materiality}</strong>
         </div>
         <div>
-          <span>AGEING</span>
+          <span>Ageing</span>
           <strong>{item.age}</strong>
         </div>
         <div>
-          <span>STATUS</span>
+          <span>Status</span>
           <strong>{item.status}</strong>
         </div>
       </div>
@@ -131,11 +135,11 @@ export default function InvestigationPanel({
       {/* Why flagged & Required Action */}
       <div className={styles.flagCallout}>
         <div>
-          <span className={styles.calloutLabel}>WHY FLAGGED</span>
+          <span className={styles.calloutLabel}>Why flagged</span>
           <p>{item.flaggedReason}</p>
         </div>
         <div>
-          <span className={styles.calloutLabel}>ACTION REQUIRED</span>
+          <span className={styles.calloutLabel}>Action required</span>
           <p>{item.requiredAction}</p>
         </div>
       </div>
@@ -144,23 +148,34 @@ export default function InvestigationPanel({
       <div className={styles.controlStrip}>
         <label className={styles.controlField}>
           <span>Assignee</span>
-          <select
-            value={item.assignee}
-            onChange={(e) => onAssign(item.id, e.target.value)}
-            aria-label="Assign exception owner"
-          >
-            {TEAM_MEMBERS.map((member) => (
-              <option key={member} value={member}>
-                {member}
-              </option>
-            ))}
-          </select>
+          {isLiveMode ? (
+            <input
+              type="text"
+              readOnly
+              value={item.assignee}
+              aria-label="Assigned exception owner"
+              className={styles.readonlyInput}
+            />
+          ) : (
+            <select
+              value={item.assignee}
+              onChange={(e) => onAssign(item.id, e.target.value)}
+              aria-label="Assign exception owner"
+            >
+              {TEAM_MEMBERS.map((member) => (
+                <option key={member} value={member}>
+                  {member}
+                </option>
+              ))}
+            </select>
+          )}
         </label>
 
         <label className={styles.controlField}>
           <span>Classification</span>
           <select
             value={item.classification}
+            disabled={busy}
             onChange={(e) =>
               onClassify(item.id, e.target.value as ExceptionClassification)
             }
@@ -190,7 +205,7 @@ export default function InvestigationPanel({
           className={tab === 'ai' ? styles.drawerTabActive : styles.drawerTab}
           onClick={() => setTab('ai')}
         >
-          AI Finding
+          AI Advisory
         </button>
         <button
           type="button"
@@ -218,25 +233,31 @@ export default function InvestigationPanel({
             </div>
 
             <div className={styles.refRow}>
-              <span className={styles.boxLabel}>TRANSACTION REF</span>
+              <span className={styles.boxLabel}>Transaction reference</span>
               <code className={styles.codeRef}>{item.transactionRef}</code>
             </div>
 
             <div className={styles.refBlock}>
-              <span className={styles.boxLabel}>LINKED SOURCE ARTIFACTS (DEMO)</span>
-              <div className={styles.artifactList}>
-                {item.sourceSummary.evidenceRefs.map((ref) => (
-                  <span key={ref} className={styles.artifactChip}>
-                    {ref}
-                  </span>
-                ))}
-              </div>
+              <span className={styles.boxLabel}>
+                {isLiveMode ? 'Linked source records' : 'Linked source artifacts (demo)'}
+              </span>
+              {item.sourceSummary.evidenceRefs.length === 0 ? (
+                <p className={styles.emptyInline}>No linked evidence files recorded yet.</p>
+              ) : (
+                <div className={styles.artifactList}>
+                  {item.sourceSummary.evidenceRefs.map((ref) => (
+                    <span key={ref} className={styles.artifactChip}>
+                      {ref}
+                    </span>
+                  ))}
+                </div>
+              )}
             </div>
 
             {item.lastComment && (
               <div className={styles.reviewerNoteBox}>
                 <span className={styles.boxLabel}>
-                  LATEST REVIEW NOTE · {item.lastReviewer ?? 'Staff'}
+                  Latest review note · {item.lastReviewer ?? 'Staff'}
                 </span>
                 <p>{item.lastComment}</p>
               </div>
@@ -255,7 +276,7 @@ export default function InvestigationPanel({
 
             <div className={styles.aiCard}>
               <div className={styles.aiCardHead}>
-                <span>MATCHING &amp; EXCEPTION RATIONALE</span>
+                <span>Matching &amp; exception rationale</span>
                 <span className={styles.confidencePill}>
                   Confidence: {item.aiFinding.confidence}
                 </span>
@@ -302,6 +323,7 @@ export default function InvestigationPanel({
           <textarea
             rows={2}
             value={note}
+            disabled={busy}
             onChange={(e) => setNote(e.target.value)}
             placeholder="Record verification rationale, evidence requested, or sign-off note..."
           />
@@ -315,7 +337,7 @@ export default function InvestigationPanel({
 
         {!canApprove && (
           <div className={styles.permissionNotice} role="status">
-            <strong>Permission restriction (Staff Preparer mode):</strong> You can investigate, request evidence, and mark items reviewed. Final partner approval requires Partner / Approver permissions.
+            <strong>Permission restriction (Preparer mode):</strong> You can investigate, request evidence, and mark items reviewed. Final partner approval requires Partner / Approver permissions.
           </div>
         )}
 
@@ -323,6 +345,7 @@ export default function InvestigationPanel({
           <button
             type="button"
             className={styles.btnSecondary}
+            disabled={busy}
             onClick={() => triggerAction('request_evidence')}
           >
             Request Evidence
@@ -330,6 +353,7 @@ export default function InvestigationPanel({
           <button
             type="button"
             className={styles.btnSecondary}
+            disabled={busy}
             onClick={() => triggerAction('mark_reviewed')}
           >
             Mark Reviewed
@@ -337,6 +361,7 @@ export default function InvestigationPanel({
           <button
             type="button"
             className={styles.btnWarn}
+            disabled={busy}
             onClick={() => triggerAction('escalate')}
           >
             Escalate
@@ -344,7 +369,7 @@ export default function InvestigationPanel({
           <button
             type="button"
             className={styles.btnPrimary}
-            disabled={!canApprove || isAlreadyApproved}
+            disabled={busy || !canApprove || isAlreadyApproved}
             onClick={() => triggerAction('approve')}
             title={
               !canApprove

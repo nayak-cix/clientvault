@@ -1,31 +1,30 @@
 .faqSection {
-  background: #ffffff;
-  border-top: 1px solid #e5e7eb;
-  padding: 88px 0 96px;
+  background: var(--cv-ivory);
+  padding: 84px 0 96px;
 }
 
 .faqGrid {
   display: grid;
-  grid-template-columns: minmax(180px, 0.72fr) minmax(0, 1.48fr);
+  grid-template-columns: minmax(200px, 0.72fr) minmax(0, 1.48fr);
   gap: 64px;
   align-items: start;
 }
 
 .faqHeading {
   margin: 0;
-  font-size: clamp(36px, 3.8vw, 48px);
-  font-weight: 500;
-  line-height: 1.08;
-  letter-spacing: -0.03em;
-  color: #111111;
+  font-size: clamp(28px, 3.2vw, 38px);
+  font-weight: 600;
+  line-height: 1.12;
+  letter-spacing: -0.025em;
+  color: var(--cv-ink);
 }
 
 .faqList {
-  border-top: 1px solid #e5e7eb;
+  border-top: 1px solid var(--cv-border);
 }
 
 .faqItem {
-  border-bottom: 1px solid #e5e7eb;
+  border-bottom: 1px solid var(--cv-border);
 }
 
 .faqItemHeading {
@@ -43,7 +42,7 @@
   gap: 24px;
   text-align: left;
   cursor: pointer;
-  color: #111111;
+  color: var(--cv-ink);
   font-size: 16px;
   font-weight: 500;
   line-height: 1.45;
@@ -51,19 +50,23 @@
 }
 
 .faqTrigger:hover {
-  color: #174fbd;
+  color: var(--cv-accent);
 }
 
 .faqTrigger:focus-visible {
-  outline: 2px solid #174fbd;
+  outline: 2px solid var(--cv-accent);
   outline-offset: 3px;
   border-radius: 4px;
 }
 
 .chevron {
   flex-shrink: 0;
-  color: #111111;
-  transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+  color: var(--cv-ink-muted);
+  transition: transform 0.22s var(--cv-ease), color 0.16s ease;
+}
+
+.faqTrigger:hover .chevron {
+  color: var(--cv-accent);
 }
 
 .chevronOpen {
@@ -78,24 +81,11 @@
   margin: 0;
   font-size: 14.5px;
   line-height: 1.7;
-  color: #4b5563;
+  color: var(--cv-ink-secondary);
 }
 
 .moreWrap {
   margin-top: 26px;
-}
-
-.moreLink {
-  display: inline-block;
-  font-size: 14px;
-  font-weight: 500;
-  color: #174fbd;
-  text-decoration: underline;
-  text-underline-offset: 4px;
-}
-
-.moreLink:hover {
-  color: #103d94;
 }
 
 @media (max-width: 900px) {

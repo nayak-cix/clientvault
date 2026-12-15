@@ -29,6 +29,9 @@ WHERE NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = :'app_user')
 SELECT format('CREATE DATABASE %I OWNER %I', :'target_db', :'migrator_user')
 WHERE NOT EXISTS (SELECT 1 FROM pg_database WHERE datname = :'target_db')
 \gexec
+
+SELECT format('ALTER DATABASE %I OWNER TO %I', :'target_db', :'migrator_user')
+\gexec
 EOSQL
 
 psql -v ON_ERROR_STOP=1 --username "$POSTGRES_USER" --dbname "$POSTGRES_DB" \

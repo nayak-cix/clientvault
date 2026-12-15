@@ -5,19 +5,22 @@ import Footer from '@/components/Footer';
 
 export const metadata: Metadata = {
   title: {
-    default: 'ClientVault — AI Financial Close & Exception Intelligence',
+    default: 'ClientVault — Financial Close & Exception Intelligence',
     template: '%s | ClientVault',
   },
   description:
-    'AI-powered financial close automation, account reconciliation software, and exception management for accounting and bookkeeping firms.',
+    'Financial close automation, cross-system account reconciliation, and exception investigation software for accounting and bookkeeping firms.',
 };
 
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
   return (
     <html lang="en">
       <body>
+        <a className="skip-link" href="#main-content">
+          Skip to content
+        </a>
         <Header />
-        <main>{children}</main>
+        <main id="main-content">{children}</main>
         <Footer />
       </body>
     </html>

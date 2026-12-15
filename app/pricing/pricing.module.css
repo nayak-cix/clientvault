@@ -1,0 +1,264 @@
+.pricingPage {
+  background: var(--cv-ivory);
+  color: var(--cv-ink);
+}
+
+.heroBand {
+  background: var(--cv-ivory);
+  padding: 72px 0 84px;
+  border-bottom: 1px solid var(--cv-border);
+}
+
+.heroHeader {
+  display: grid;
+  grid-template-columns: minmax(0, 1.1fr) minmax(0, 0.9fr);
+  gap: 48px;
+  align-items: end;
+  margin-bottom: 48px;
+}
+
+.heroHeader h1 {
+  margin: 0;
+  font-size: clamp(36px, 4.6vw, 56px);
+  font-weight: 600;
+  line-height: 1.06;
+  letter-spacing: -0.035em;
+  color: var(--cv-navy);
+}
+
+.heroHeader h1 span {
+  color: var(--cv-teal);
+}
+
+.heroHeader p {
+  margin: 0;
+  font-size: 16px;
+  line-height: 1.62;
+  color: var(--cv-ink-secondary);
+}
+
+/* Architectural 3-Column Hairline Matrix */
+.tierMatrix {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  border-top: 1px solid var(--cv-border-strong);
+  border-bottom: 1px solid var(--cv-border-strong);
+  background: var(--cv-white);
+}
+
+.tierCol {
+  padding: 32px 28px;
+  border-right: 1px solid var(--cv-border);
+  border-top: 3px solid transparent;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 28px;
+}
+
+.tierCol:last-child {
+  border-right: 0;
+}
+
+.tierColFeatured {
+  border-top-color: var(--cv-teal);
+  background: var(--cv-ivory-soft);
+}
+
+.tierMeta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 14px;
+}
+
+.tierMeta > span:first-child {
+  font-family: var(--cv-font-mono);
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--cv-ink-muted);
+}
+
+.tierTop h2 {
+  margin: 0 0 4px;
+  font-size: 21px;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  color: var(--cv-navy);
+}
+
+.subtitle {
+  margin: 0;
+  font-size: 14px;
+  color: var(--cv-ink-secondary);
+}
+
+.priceBlock {
+  margin-top: 24px;
+  padding-top: 18px;
+  border-top: 1px solid var(--cv-border);
+}
+
+.price {
+  font-size: clamp(24px, 2.2vw, 30px);
+  font-weight: 600;
+  letter-spacing: -0.025em;
+  color: var(--cv-navy);
+}
+
+.priceNote {
+  margin: 4px 0 0;
+  font-size: 12.5px;
+  color: var(--cv-ink-muted);
+}
+
+.tierBtn {
+  width: 100%;
+  margin-top: 22px;
+}
+
+.actionNote {
+  display: block;
+  margin-top: 8px;
+  font-size: 11.5px;
+  color: var(--cv-ink-muted);
+  text-align: center;
+}
+
+.tierFeatures {
+  list-style: none;
+  margin: 0;
+  padding: 20px 0 0;
+  border-top: 1px solid var(--cv-border);
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+
+.tierFeatures li {
+  font-size: 13.5px;
+  line-height: 1.5;
+  color: var(--cv-ink-secondary);
+  padding-left: 14px;
+  position: relative;
+}
+
+.tierFeatures li::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 8px;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--cv-teal);
+}
+
+/* Section 02: Scope Drivers & FAQs */
+.scopeBand {
+  background: var(--cv-stone);
+  padding: 84px 0;
+}
+
+.scopeSplit {
+  display: grid;
+  grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.1fr);
+  gap: 56px;
+  align-items: start;
+}
+
+.subHeading {
+  margin: 0 0 22px;
+  font-size: clamp(22px, 2.5vw, 28px);
+  font-weight: 600;
+  letter-spacing: -0.025em;
+  color: var(--cv-navy);
+}
+
+.driverList,
+.faqList {
+  border-top: 1px solid var(--cv-border-strong);
+}
+
+.driverRow {
+  display: grid;
+  grid-template-columns: 38px 1fr;
+  gap: 14px;
+  padding: 18px 0;
+  border-bottom: 1px solid var(--cv-border);
+  align-items: baseline;
+}
+
+.driverRow span {
+  font-family: var(--cv-font-mono);
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--cv-teal);
+}
+
+.driverRow strong {
+  display: block;
+  font-size: 15.5px;
+  font-weight: 600;
+  color: var(--cv-navy);
+  margin-bottom: 3px;
+}
+
+.driverRow p {
+  margin: 0;
+  font-size: 13.5px;
+  line-height: 1.55;
+  color: var(--cv-ink-secondary);
+}
+
+.faqItem {
+  padding: 18px 0;
+  border-bottom: 1px solid var(--cv-border);
+}
+
+.faqItem h3 {
+  margin: 0 0 5px;
+  font-size: 15.5px;
+  font-weight: 600;
+  color: var(--cv-navy);
+}
+
+.faqItem p {
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.6;
+  color: var(--cv-ink-secondary);
+}
+
+@media (max-width: 1024px) {
+  .heroHeader,
+  .scopeSplit {
+    grid-template-columns: 1fr;
+    gap: 28px;
+  }
+
+  .tierMatrix {
+    grid-template-columns: 1fr;
+  }
+
+  .tierCol {
+    border-right: 0;
+    border-bottom: 1px solid var(--cv-border);
+  }
+
+  .tierCol:last-child {
+    border-bottom: 0;
+  }
+}
+
+@media (max-width: 640px) {
+  .heroBand,
+  .scopeBand {
+    padding: 52px 0;
+  }
+
+  .tierCol {
+    padding: 24px 18px;
+  }
+}

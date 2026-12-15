@@ -1,21 +1,55 @@
 'use client';
 
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import styles from './portal.module.css';
+import ClientVaultLogo from '@/components/ClientVaultLogo';
+import FirmAccessView from './FirmAccessView';
 import InvestigationPanel from './InvestigationPanel';
 import {
   AuditEvent,
+  ClientEntity,
   ExceptionClassification,
   ExceptionItem,
+  ExceptionStatus,
   INITIAL_AUDIT_LOG,
   INITIAL_CLIENTS,
   INITIAL_EXCEPTIONS,
   INITIAL_RECONCILIATIONS,
+  ReconciliationRow,
+  Severity,
   TEAM_MEMBERS,
   UserRole,
   WorkbenchView,
 } from './WorkbenchData';
+import {
+  ApiClientRecord,
+  ApiError,
+  ApiExceptionRecord,
+  ApiExceptionStatus,
+  ApiPeriodRecord,
+  ApiReconciliationRunRecord,
+  BackendUnavailableError,
+  CurrentUserResponse,
+  MembershipItemResponse,
+  addExceptionNote,
+  fetchClients,
+  fetchCurrentUser,
+  fetchExceptionActivity,
+  fetchExceptions,
+  fetchMemberships,
+  fetchPeriods,
+  fetchReconciliationRuns,
+  logoutSession,
+  selectFirmContext,
+  transitionExceptionStatus,
+  updateExceptionMetadata,
+} from '@/lib/api';
+
+export function FirmLogin() {
+  return <FirmAccessView />;
+}
 
 type IconName =
   | 'overview'
@@ -125,121 +159,6 @@ interface NavItem {
   count?: number;
 }
 
-export function FirmLogin() {
-  const router = useRouter();
-  const [showPassword, setShowPassword] = useState(false);
-  const [remember, setRemember] = useState(true);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState('');
-  function submit(e: React.FormEvent<HTMLFormElement>) {
-    e.preventDefault();
-    setError('');
-    setBusy(true);
-    const data = new FormData(e.currentTarget);
-    if (!data.get('firmId') || !data.get('email') || !data.get('password')) {
-      setError('Complete all three fields to continue.');
-      setBusy(false);
-      return;
-    }
-    // Demo navigation only. Replace this block with your authenticated API session flow.
-    window.setTimeout(() => router.push('/dashboard'), 250);
-  }
-  return (
-    <main className={styles.loginPage}>
-      <section className={styles.loginPanel} aria-labelledby="login-title">
-        <a className={styles.wordmark} href="/" aria-label="ClientVault home">
-          <span className={styles.brandMark}>
-            <span />
-            <span />
-            <span />
-          </span>
-          <span>CLIENTVAULT</span>
-        </a>
-        <div className={styles.loginIntro}>
-          <h1 id="login-title">Firm access</h1>
-          <p>Sign in to your financial operations workspace.</p>
-        </div>
-        <form className={styles.loginForm} onSubmit={submit}>
-          <label className={styles.fieldLabel} htmlFor="firmId">
-            Firm identifier
-          </label>
-          <input
-            className={styles.field}
-            id="firmId"
-            name="firmId"
-            placeholder="Enter your firm ID"
-            autoComplete="organization"
-            required
-          />
-          <label className={styles.fieldLabel} htmlFor="email">
-            Work email
-          </label>
-          <input
-            className={styles.field}
-            id="email"
-            name="email"
-            type="email"
-            placeholder="name@firm.com"
-            autoComplete="username"
-            required
-          />
-          <label className={styles.fieldLabel} htmlFor="password">
-            Password
-          </label>
-          <div className={styles.passwordWrap}>
-            <input
-              className={styles.field}
-              id="password"
-              name="password"
-              type={showPassword ? 'text' : 'password'}
-              placeholder="Enter your password"
-              autoComplete="current-password"
-              required
-            />
-            <button
-              type="button"
-              className={styles.showPassword}
-              onClick={() => setShowPassword(!showPassword)}
-            >
-              {showPassword ? 'Hide' : 'Show'}
-            </button>
-          </div>
-          <div className={styles.formMeta}>
-            <label className={styles.remember}>
-              <input
-                type="checkbox"
-                checked={remember}
-                onChange={(e) => setRemember(e.target.checked)}
-              />{' '}
-              <span>Keep me signed in</span>
-            </label>
-            <a href="mailto:support@clientvault.example?subject=Password%20reset">
-              Forgot password?
-            </a>
-          </div>
-          {error && (
-            <p className={styles.formError} role="alert">
-              {error}
-            </p>
-          )}
-          <button className={styles.primaryButton} type="submit" disabled={busy}>
-            {busy ? 'Verifying access…' : 'Continue'}{' '}
-            <Icon name="arrow" size={16} />
-          </button>
-        </form>
-        <div className={styles.loginFoot}>
-          <span>Protected firm workspace</span>
-          <span className={styles.secureDot} /> <span>Secure access</span>
-        </div>
-        <p className={styles.legal}>
-          Access is restricted to authorised firm personnel. By continuing, you
-          agree to the applicable terms and privacy policy.
-        </p>
-      </section>
-    </main>
-  );
-}
-
 function mapViewParam(raw: string | null): WorkbenchView {
   switch (raw) {
     case 'clients':
@@ -258,8 +177,57 @@ function mapViewParam(raw: string | null): WorkbenchView {
   }
 }
 
-function formatInr(value: number): string {
-  return `₹ ${value.toLocaleString('en-IN')}`;
+function formatAmount(value: number, currency = 'INR'): string {
+  if (currency === 'INR') {
+    return `₹ ${value.toLocaleString('en-IN')}`;
+  }
+  return `${currency} ${value.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+}
+
+function initialsOf(name: string): string {
+  const parts = name.trim().split(/\s+/);
+  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+  return `${parts[0][0] ?? ''}${parts[1][0] ?? ''}`.toUpperCase();
+}
+
+function mapApiStatus(status: ApiExceptionStatus): ExceptionStatus {
+  switch (status) {
+    case 'evidence_requested':
+      return 'Evidence Requested';
+    case 'reviewed':
+      return 'Reviewed';
+    case 'approved':
+    case 'resolved':
+      return 'Approved';
+    case 'escalated':
+      return 'Escalated';
+    default:
+      return 'Open';
+  }
+}
+
+function mapApiSeverity(severity: ApiExceptionRecord['severity']): Severity {
+  if (severity === 'critical' || severity === 'high') return 'High';
+  if (severity === 'medium') return 'Medium';
+  return 'Low';
+}
+
+function formatAgeFromIso(iso: string): string {
+  const ms = Date.now() - new Date(iso).getTime();
+  const days = Math.max(0, Math.floor(ms / 86_400_000));
+  if (days === 0) return 'Today';
+  return `${days} day${days === 1 ? '' : 's'}`;
+}
+
+function isApproverRole(roleCode: string | null | undefined): boolean {
+  if (!roleCode) return false;
+  const norm = roleCode.toLowerCase();
+  return norm.includes('partner') || norm.includes('admin') || norm.includes('approver') || norm.includes('owner');
+}
+
+interface LiveExceptionMeta {
+  uuid: string;
+  version: number;
 }
 
 export function Dashboard() {
@@ -267,12 +235,23 @@ export function Dashboard() {
   const [view, setView] = useState<WorkbenchView>('overview');
   const [mobileNav, setMobileNav] = useState(false);
   const [query, setQuery] = useState('');
-  const [role, setRole] = useState<UserRole>('partner');
-  const [isLoading, setIsLoading] = useState(false);
+  const [demoRole, setDemoRole] = useState<UserRole>('partner');
+  const [isLoading, setIsLoading] = useState(true);
+  const [actionBusy, setActionBusy] = useState(false);
   const [bannerMessage, setBannerMessage] = useState<string | null>(null);
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
+  // Mode: 'live' when authenticated against backend /api/v1, 'demo' for illustrative workbench
+  const [mode, setMode] = useState<'live' | 'demo'>('demo');
+  const [currentUser, setCurrentUser] = useState<CurrentUserResponse | null>(null);
+  const [memberships, setMemberships] = useState<MembershipItemResponse[]>([]);
+
+  const [clients, setClients] = useState<ClientEntity[]>(INITIAL_CLIENTS);
   const [exceptions, setExceptions] = useState<ExceptionItem[]>(INITIAL_EXCEPTIONS);
+  const [reconciliations, setReconciliations] = useState<ReconciliationRow[]>(INITIAL_RECONCILIATIONS);
   const [auditLog, setAuditLog] = useState<AuditEvent[]>(INITIAL_AUDIT_LOG);
+  const [liveMetaByRef, setLiveMetaByRef] = useState<Record<string, LiveExceptionMeta>>({});
+
   const [selectedId, setSelectedId] = useState<string | null>('EX-2048');
   const [selectedBulkIds, setSelectedBulkIds] = useState<string[]>([]);
 
@@ -284,24 +263,265 @@ export function Dashboard() {
   const [statusFilter, setStatusFilter] = useState('All');
   const [assigneeFilter, setAssigneeFilter] = useState('All');
 
+  const loadLiveWorkbench = useCallback(async () => {
+    setIsLoading(true);
+    setErrorMessage(null);
+    try {
+      const [user, firmMemberships, apiClients, apiPeriods, apiExceptions, apiRuns] =
+        await Promise.all([
+          fetchCurrentUser(),
+          fetchMemberships().catch(() => [] as MembershipItemResponse[]),
+          fetchClients(),
+          fetchPeriods(),
+          fetchExceptions(),
+          fetchReconciliationRuns(),
+        ]);
+
+      const clientMap = new Map<string, ApiClientRecord>(apiClients.map((c) => [c.id, c]));
+      const periodMap = new Map<string, ApiPeriodRecord>(apiPeriods.map((p) => [p.id, p]));
+
+      const mappedClients: ClientEntity[] = apiClients.map((c) => {
+        const clientEx = apiExceptions.filter((e) => e.client_id === c.id && e.status !== 'approved' && e.status !== 'resolved');
+        const clientPeriods = apiPeriods.filter((p) => p.client_id === c.id);
+        const latestPeriod = clientPeriods[0];
+        const progressNum = latestPeriod ? Number(latestPeriod.close_progress_pct) : 0;
+        const statusLabel: ClientEntity['status'] =
+          clientEx.some((e) => e.severity === 'critical' || e.severity === 'high')
+            ? 'At risk'
+            : clientEx.length > 0
+            ? 'Needs attention'
+            : latestPeriod?.close_status === 'closed'
+            ? 'On track'
+            : 'In progress';
+        const tone: ClientEntity['tone'] =
+          statusLabel === 'At risk'
+            ? 'danger'
+            : statusLabel === 'Needs attention'
+            ? 'warning'
+            : statusLabel === 'On track'
+            ? 'good'
+            : 'neutral';
+
+        return {
+          id: c.id,
+          name: c.legal_name,
+          initials: initialsOf(c.legal_name),
+          sector: c.sector || c.client_code,
+          status: statusLabel,
+          tone,
+          openExceptions: clientEx.length,
+          closeProgress: `${Math.round(progressNum)}%`,
+          reconciliationState:
+            clientEx.length > 0 ? `${clientEx.length} open item(s)` : 'No open exceptions',
+          closeBlocker: clientEx[0]?.title || 'None',
+          lastActivity: new Date(c.updated_at).toLocaleDateString('en-GB', {
+            day: '2-digit',
+            month: 'short',
+            year: 'numeric',
+          }),
+        };
+      });
+
+      const metaRecord: Record<string, LiveExceptionMeta> = {};
+      const mappedExceptions: ExceptionItem[] = apiExceptions.map((ex) => {
+        const client = clientMap.get(ex.client_id);
+        const period = periodMap.get(ex.period_id);
+        const impactNum = Number(ex.impact_amount) || 0;
+        metaRecord[ex.exception_ref] = { uuid: ex.id, version: ex.version };
+
+        return {
+          id: ex.exception_ref,
+          clientId: ex.client_id,
+          client: client?.legal_name || 'Firm Client',
+          issue: ex.title,
+          detail: ex.flagged_reason,
+          sourceAccount: ex.financial_account_id ? `Account ${ex.financial_account_id.slice(0, 8)}` : 'General ledger',
+          transactionRef: ex.transaction_id ? `TX-${ex.transaction_id.slice(0, 8)}` : ex.exception_ref,
+          period: period?.period_name || 'Active period',
+          currency: 'INR',
+          amountValue: impactNum,
+          amountFormatted: formatAmount(impactNum, ex.currency),
+          materiality: ex.materiality === 'material' ? 'Material' : 'Standard',
+          priority: mapApiSeverity(ex.severity),
+          age: formatAgeFromIso(ex.ageing_started_at),
+          assignee: ex.assignee_membership_id ? `Member ${ex.assignee_membership_id.slice(0, 6)}` : 'Unassigned',
+          classification: ex.classification === 'confirmed_error' ? 'confirmed_error' : 'system_anomaly',
+          status: mapApiStatus(ex.status),
+          flaggedReason: ex.flagged_reason,
+          requiredAction: ex.required_action,
+          sourceSummary: {
+            externalLabel: 'Source record comparison',
+            externalValue: ex.flagged_reason,
+            ledgerLabel: 'Required investigation step',
+            ledgerValue: ex.required_action,
+            evidenceRefs: ex.reconciliation_match_id ? [`Match ${ex.reconciliation_match_id.slice(0, 8)}`] : [],
+          },
+          aiFinding: {
+            summary: ex.flagged_reason,
+            rationale: ex.required_action,
+            confidence: 'Medium',
+            confidenceNote: 'Derived from firm exception workflow record. Run AI document analysis for detailed extraction.',
+          },
+        };
+      });
+
+      const mappedRuns: ReconciliationRow[] = apiRuns.map((run) => {
+        const client = clientMap.get(run.client_id);
+        const period = periodMap.get(run.period_id);
+        const varianceNum = Number(run.net_variance_amount) || 0;
+        return {
+          id: run.id.slice(0, 8).toUpperCase(),
+          client: client?.legal_name || 'Firm Client',
+          account: `Account ${run.financial_account_id.slice(0, 8)}`,
+          period: period?.period_name || 'Active period',
+          sourcePair: 'Source vs. General ledger',
+          ledgerAmount: formatAmount(Number(run.total_ledger_amount) || 0, run.currency),
+          externalAmount: formatAmount(Number(run.total_source_amount) || 0, run.currency),
+          variance: formatAmount(varianceNum, run.currency),
+          matchStatus:
+            run.run_status === 'completed' && varianceNum === 0
+              ? 'Matched'
+              : run.run_status === 'failed'
+              ? 'Unmatched'
+              : 'Partially matched',
+          rationale: `Run status: ${run.run_status}`,
+          evidenceRef: run.idempotency_key,
+        };
+      });
+
+      setMode('live');
+      setCurrentUser(user);
+      setMemberships(firmMemberships);
+      setClients(mappedClients);
+      setExceptions(mappedExceptions);
+      setReconciliations(mappedRuns);
+      setLiveMetaByRef(metaRecord);
+      setAuditLog([]);
+      setSelectedId(mappedExceptions[0]?.id ?? null);
+      setBannerMessage('Live firm workspace synced');
+    } catch (err) {
+      if (err instanceof ApiError && (err.status === 401 || err.status === 403)) {
+        router.replace('/firm-access');
+        return;
+      }
+      if (err instanceof BackendUnavailableError) {
+        setMode('demo');
+        setClients(INITIAL_CLIENTS);
+        setExceptions(INITIAL_EXCEPTIONS);
+        setReconciliations(INITIAL_RECONCILIATIONS);
+        setAuditLog(INITIAL_AUDIT_LOG);
+        setSelectedId('EX-2048');
+        setBannerMessage('Standalone preview · Loaded illustrative demonstration dataset');
+      } else {
+        setErrorMessage(err instanceof Error ? err.message : 'Unable to load workspace data.');
+      }
+    } finally {
+      setIsLoading(false);
+    }
+  }, [router]);
+
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
     setView(mapViewParam(params.get('view')));
-  }, []);
+
+    if (params.get('mode') === 'demo') {
+      setMode('demo');
+      setClients(INITIAL_CLIENTS);
+      setExceptions(INITIAL_EXCEPTIONS);
+      setReconciliations(INITIAL_RECONCILIATIONS);
+      setAuditLog(INITIAL_AUDIT_LOG);
+      setSelectedId('EX-2048');
+      setIsLoading(false);
+      return;
+    }
+
+    loadLiveWorkbench();
+  }, [loadLiveWorkbench]);
+
+  useEffect(() => {
+    if (mode !== 'live' || !selectedId) return;
+    const meta = liveMetaByRef[selectedId];
+    if (!meta) return;
+
+    let cancelled = false;
+    fetchExceptionActivity(meta.uuid)
+      .then((activity) => {
+        if (cancelled) return;
+        const mapped: AuditEvent[] = activity.items.map((item, idx) => ({
+          id: `${selectedId}-${idx}`,
+          timestamp: new Date(item.occurred_at).toLocaleString('en-GB', {
+            day: '2-digit',
+            month: 'short',
+            hour: '2-digit',
+            minute: '2-digit',
+          }),
+          actor: item.actor_membership_id ? `Member ${item.actor_membership_id.slice(0, 6)}` : 'System',
+          role: item.activity_type,
+          entity: exceptions.find((e) => e.id === selectedId)?.client || 'Firm Client',
+          referenceId: selectedId,
+          action: item.activity_type,
+          detail: item.summary,
+        }));
+        setAuditLog((prev) => [
+          ...mapped,
+          ...prev.filter((ev) => ev.referenceId !== selectedId),
+        ]);
+      })
+      .catch(() => {
+        // Activity read errors are non-fatal in summary drawer
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [mode, selectedId, liveMetaByRef, exceptions]);
+
+  const effectiveRole: UserRole =
+    mode === 'live'
+      ? isApproverRole(currentUser?.active_role_code)
+        ? 'partner'
+        : 'preparer'
+      : demoRole;
 
   function switchView(nextView: WorkbenchView, href: string) {
     setView(nextView);
     setMobileNav(false);
     setBannerMessage(null);
-    router.push(href);
+    const suffix = mode === 'demo' ? (href.includes('?') ? '&mode=demo' : '?mode=demo') : '';
+    router.push(`${href}${suffix}`);
   }
 
   function refreshWorkbench() {
+    if (mode === 'live') {
+      loadLiveWorkbench();
+      return;
+    }
     setIsLoading(true);
     window.setTimeout(() => {
       setIsLoading(false);
-      setBannerMessage('Workbench synced · Demo dataset (08 Dec 2026)');
-    }, 280);
+      setBannerMessage('Workbench synced · Demonstration dataset (08 Dec 2026)');
+    }, 240);
+  }
+
+  async function handleFirmSwitch(firmId: string) {
+    if (mode !== 'live') return;
+    try {
+      await selectFirmContext(firmId);
+      await loadLiveWorkbench();
+    } catch (err) {
+      setErrorMessage(err instanceof Error ? err.message : 'Unable to switch firm context.');
+    }
+  }
+
+  async function handleSignOut() {
+    if (mode === 'live') {
+      try {
+        await logoutSession();
+      } catch {
+        // Navigate to firm-access regardless
+      }
+    }
+    router.push('/firm-access');
   }
 
   const uniqueAccounts = useMemo(
@@ -311,6 +531,13 @@ export function Dashboard() {
   const uniquePeriods = useMemo(
     () => Array.from(new Set(exceptions.map((e) => e.period))),
     [exceptions]
+  );
+  const uniqueAssignees = useMemo(
+    () =>
+      mode === 'demo'
+        ? TEAM_MEMBERS
+        : Array.from(new Set(exceptions.map((e) => e.assignee))),
+    [mode, exceptions]
   );
 
   const filteredExceptions = useMemo(() => {
@@ -340,24 +567,24 @@ export function Dashboard() {
 
   const filteredClients = useMemo(() => {
     const q = query.trim().toLowerCase();
-    if (!q) return INITIAL_CLIENTS;
-    return INITIAL_CLIENTS.filter((c) =>
+    if (!q) return clients;
+    return clients.filter((c) =>
       `${c.name} ${c.sector} ${c.status} ${c.closeBlocker}`
         .toLowerCase()
         .includes(q)
     );
-  }, [query]);
+  }, [clients, query]);
 
   const filteredReconciliations = useMemo(() => {
     const q = query.trim().toLowerCase();
-    return INITIAL_RECONCILIATIONS.filter((r) => {
+    return reconciliations.filter((r) => {
       if (entityFilter !== 'All' && r.client !== entityFilter) return false;
       if (!q) return true;
       return `${r.client} ${r.account} ${r.sourcePair} ${r.matchStatus} ${r.evidenceRef}`
         .toLowerCase()
         .includes(q);
     });
-  }, [entityFilter, query]);
+  }, [reconciliations, entityFilter, query]);
 
   const filteredAudit = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -377,9 +604,16 @@ export function Dashboard() {
   const unresolvedItems = exceptions.filter((e) => e.status !== 'Approved');
   const pendingApprovalItems = exceptions.filter((e) => e.status === 'Reviewed');
   const unresolvedExposure = unresolvedItems.reduce((sum, e) => sum + e.amountValue, 0);
-  const blockerEntities = INITIAL_CLIENTS.filter(
+  const blockerEntities = clients.filter(
     (c) => c.tone === 'danger' || c.tone === 'warning'
   );
+  const averageCompletion = useMemo(() => {
+    if (clients.length === 0) return '0%';
+    const avg =
+      clients.reduce((sum, c) => sum + (parseInt(c.closeProgress, 10) || 0), 0) /
+      clients.length;
+    return `${Math.round(avg)}%`;
+  }, [clients]);
 
   const navGroups: { label: string; items: NavItem[] }[] = [
     {
@@ -427,9 +661,9 @@ export function Dashboard() {
     },
   ];
 
-  function appendAudit(entity: string, referenceId: string, action: string, detail: string) {
-    const actor = role === 'partner' ? 'Arjun Nair' : 'Meera Krishnan';
-    const roleLabel = role === 'partner' ? 'Partner / Approver' : 'Staff Preparer';
+  function appendDemoAudit(entity: string, referenceId: string, action: string, detail: string) {
+    const actor = effectiveRole === 'partner' ? 'Arjun Nair' : 'Meera Krishnan';
+    const roleLabel = effectiveRole === 'partner' ? 'Partner / Approver' : 'Staff Preparer';
     const nextEvent: AuditEvent = {
       id: `AUD-${105 + auditLog.length}`,
       timestamp: '08 Dec 2026 · Just now',
@@ -444,12 +678,13 @@ export function Dashboard() {
   }
 
   function handleAssign(id: string, assignee: string) {
+    if (mode === 'live') return;
     const target = exceptions.find((e) => e.id === id);
     if (!target) return;
     setExceptions((prev) =>
       prev.map((e) => (e.id === id ? { ...e, assignee } : e))
     );
-    appendAudit(
+    appendDemoAudit(
       target.client,
       target.id,
       'Owner updated',
@@ -457,13 +692,38 @@ export function Dashboard() {
     );
   }
 
-  function handleClassify(id: string, classification: ExceptionClassification) {
+  async function handleClassify(id: string, classification: ExceptionClassification) {
     const target = exceptions.find((e) => e.id === id);
     if (!target) return;
+
+    if (mode === 'live') {
+      const meta = liveMetaByRef[id];
+      if (!meta) return;
+      setActionBusy(true);
+      try {
+        const updated = await updateExceptionMetadata(meta.uuid, {
+          classification,
+          version: meta.version,
+        });
+        setLiveMetaByRef((prev) => ({
+          ...prev,
+          [id]: { uuid: updated.id, version: updated.version },
+        }));
+        setExceptions((prev) =>
+          prev.map((e) => (e.id === id ? { ...e, classification } : e))
+        );
+      } catch (err) {
+        setBannerMessage(err instanceof Error ? err.message : 'Unable to update classification.');
+      } finally {
+        setActionBusy(false);
+      }
+      return;
+    }
+
     setExceptions((prev) =>
       prev.map((e) => (e.id === id ? { ...e, classification } : e))
     );
-    appendAudit(
+    appendDemoAudit(
       target.client,
       target.id,
       'Classification updated',
@@ -475,16 +735,16 @@ export function Dashboard() {
     );
   }
 
-  function handleExceptionAction(
+  async function handleExceptionAction(
     id: string,
     actionType: 'request_evidence' | 'mark_reviewed' | 'approve' | 'escalate',
     note: string
-  ): string | null {
+  ): Promise<string | null> {
     const target = exceptions.find((e) => e.id === id);
     if (!target) return 'Exception record not found.';
 
     if (actionType === 'approve') {
-      if (role !== 'partner') {
+      if (effectiveRole !== 'partner') {
         return 'Approval denied: Partner / Approver permissions are required to approve items.';
       }
       if (target.status !== 'Reviewed' && target.status !== 'Escalated') {
@@ -506,6 +766,51 @@ export function Dashboard() {
       escalate: 'Escalated',
     } as const;
 
+    const apiStatusMap: Record<typeof actionType, ApiExceptionStatus> = {
+      request_evidence: 'evidence_requested',
+      mark_reviewed: 'reviewed',
+      approve: 'approved',
+      escalate: 'escalated',
+    };
+
+    if (mode === 'live') {
+      const meta = liveMetaByRef[id];
+      if (!meta) return 'Missing live exception identifier.';
+      setActionBusy(true);
+      try {
+        const updated = await transitionExceptionStatus(meta.uuid, {
+          target_status: apiStatusMap[actionType],
+          resolution_notes: note || undefined,
+          version: meta.version,
+        });
+        if (note) {
+          await addExceptionNote(meta.uuid, note).catch(() => undefined);
+        }
+        setLiveMetaByRef((prev) => ({
+          ...prev,
+          [id]: { uuid: updated.id, version: updated.version },
+        }));
+        setExceptions((prev) =>
+          prev.map((e) =>
+            e.id === id
+              ? {
+                  ...e,
+                  status: mapApiStatus(updated.status),
+                  lastReviewer: currentUser?.full_name || 'Reviewer',
+                  lastComment: note || e.lastComment,
+                }
+              : e
+          )
+        );
+        setSelectedBulkIds((prev) => prev.filter((item) => item !== id));
+        return null;
+      } catch (err) {
+        return err instanceof Error ? err.message : 'Unable to transition exception.';
+      } finally {
+        setActionBusy(false);
+      }
+    }
+
     const actionLabelMap = {
       request_evidence: 'Evidence requested',
       mark_reviewed: 'Marked reviewed',
@@ -513,7 +818,7 @@ export function Dashboard() {
       escalate: 'Escalated',
     } as const;
 
-    const actorName = role === 'partner' ? 'Arjun Nair' : 'Meera Krishnan';
+    const actorName = effectiveRole === 'partner' ? 'Arjun Nair' : 'Meera Krishnan';
     const nextStatus = statusMap[actionType];
     const summaryNote =
       note || `${actionLabelMap[actionType]} by ${actorName}.`;
@@ -531,7 +836,7 @@ export function Dashboard() {
       )
     );
     setSelectedBulkIds((prev) => prev.filter((item) => item !== id));
-    appendAudit(target.client, target.id, actionLabelMap[actionType], summaryNote);
+    appendDemoAudit(target.client, target.id, actionLabelMap[actionType], summaryNote);
     return null;
   }
 
@@ -541,7 +846,7 @@ export function Dashboard() {
     );
   }
 
-  function handleBulkMarkReviewed() {
+  async function handleBulkMarkReviewed() {
     if (selectedBulkIds.length === 0) return;
     const eligible = exceptions.filter(
       (e) =>
@@ -554,7 +859,25 @@ export function Dashboard() {
       );
       return;
     }
-    const actorName = role === 'partner' ? 'Arjun Nair' : 'Meera Krishnan';
+
+    if (mode === 'live') {
+      setActionBusy(true);
+      let completed = 0;
+      for (const item of eligible) {
+        const err = await handleExceptionAction(
+          item.id,
+          'mark_reviewed',
+          'Bulk-marked reviewed after evidence check.'
+        );
+        if (!err) completed += 1;
+      }
+      setActionBusy(false);
+      setSelectedBulkIds([]);
+      setBannerMessage(`${completed} item(s) transitioned to Reviewed.`);
+      return;
+    }
+
+    const actorName = effectiveRole === 'partner' ? 'Arjun Nair' : 'Meera Krishnan';
     const eligibleIds = eligible.map((e) => e.id);
     setExceptions((prev) =>
       prev.map((e) =>
@@ -569,7 +892,7 @@ export function Dashboard() {
       )
     );
     eligible.forEach((item) =>
-      appendAudit(
+      appendDemoAudit(
         item.client,
         item.id,
         'Bulk marked reviewed',
@@ -601,25 +924,40 @@ export function Dashboard() {
     clients: 'Client Entities',
   };
 
+  const activeFirmMembership =
+    memberships.find((m) => m.firm_id === currentUser?.active_firm_id) ?? memberships[0];
+  const activeFirmLabel =
+    mode === 'live'
+      ? activeFirmMembership?.firm_legal_name || 'Firm Workspace'
+      : 'Arbor & Co.';
+
   return (
     <div className={styles.appShell}>
       <aside className={`${styles.sidebar} ${mobileNav ? styles.sidebarOpen : ''}`}>
-        <a className={styles.sideBrand} href="/">
-          <span className={styles.brandMark}>
-            <span />
-            <span />
-            <span />
-          </span>
-          <span>CLIENTVAULT</span>
-        </a>
+        <Link className={styles.sideBrand} href="/">
+          <ClientVaultLogo tone="dark" size={28} />
+        </Link>
 
         <div className={styles.firmSwitcher}>
-          <div className={styles.firmAvatar}>A</div>
+          <div className={styles.firmAvatar}>{initialsOf(activeFirmLabel).slice(0, 1)}</div>
           <div>
-            <strong>Arbor &amp; Co.</strong>
-            <small>Dec 2026 close · INR</small>
+            <strong>{activeFirmLabel}</strong>
+            <small>{mode === 'live' ? 'Active firm session' : 'Dec 2026 close · Demo'}</small>
           </div>
-          <Icon name="chevron" size={14} />
+          {mode === 'live' && memberships.length > 1 && (
+            <select
+              aria-label="Switch active firm"
+              className={styles.firmSelectOverlay}
+              value={currentUser?.active_firm_id ?? ''}
+              onChange={(e) => handleFirmSwitch(e.target.value)}
+            >
+              {memberships.map((m) => (
+                <option key={m.firm_id} value={m.firm_id}>
+                  {m.firm_legal_name}
+                </option>
+              ))}
+            </select>
+          )}
         </div>
 
         <nav className={styles.sideNav} aria-label="Workbench navigation">
@@ -645,31 +983,48 @@ export function Dashboard() {
         </nav>
 
         <div className={styles.sidebarBottom}>
-          <div className={styles.roleBox}>
-            <span>ACTIVE ROLE (DEMO)</span>
-            <select
-              value={role}
-              onChange={(e) => setRole(e.target.value as UserRole)}
-              aria-label="Active permission role"
-            >
-              <option value="partner">Partner / Approver</option>
-              <option value="preparer">Staff Preparer (Restricted)</option>
-            </select>
-          </div>
+          {mode === 'demo' && (
+            <div className={styles.roleBox}>
+              <span>Active role (demo)</span>
+              <select
+                value={demoRole}
+                onChange={(e) => setDemoRole(e.target.value as UserRole)}
+                aria-label="Active permission role"
+              >
+                <option value="partner">Partner / Approver</option>
+                <option value="preparer">Staff Preparer (Restricted)</option>
+              </select>
+            </div>
+          )}
+
           <div className={styles.userProfile}>
             <div className={styles.userAvatar}>
-              {role === 'partner' ? 'AN' : 'MK'}
+              {mode === 'live'
+                ? initialsOf(currentUser?.full_name || 'User')
+                : effectiveRole === 'partner'
+                ? 'AN'
+                : 'MK'}
             </div>
             <div>
-              <strong>{role === 'partner' ? 'Arjun Nair' : 'Meera Krishnan'}</strong>
+              <strong>
+                {mode === 'live'
+                  ? currentUser?.full_name || 'Firm User'
+                  : effectiveRole === 'partner'
+                  ? 'Arjun Nair'
+                  : 'Meera Krishnan'}
+              </strong>
               <small>
-                {role === 'partner' ? 'Partner · Approver' : 'Preparer · No sign-off'}
+                {mode === 'live'
+                  ? currentUser?.active_role_code || 'Member'
+                  : effectiveRole === 'partner'
+                  ? 'Partner · Approver'
+                  : 'Preparer · No sign-off'}
               </small>
             </div>
             <button
               type="button"
               aria-label="Sign out"
-              onClick={() => router.push('/firm-access')}
+              onClick={handleSignOut}
             >
               <Icon name="logout" size={16} />
             </button>
@@ -698,7 +1053,7 @@ export function Dashboard() {
           </button>
 
           <div className={styles.breadcrumb}>
-            Arbor &amp; Co. <span>/</span> <strong>{currentViewTitle[view]}</strong>
+            {activeFirmLabel} <span>/</span> <strong>{currentViewTitle[view]}</strong>
           </div>
 
           <div className={styles.topActions}>
@@ -715,19 +1070,25 @@ export function Dashboard() {
               type="button"
               className={styles.refreshButton}
               onClick={refreshWorkbench}
+              disabled={isLoading}
+              aria-busy={isLoading}
               aria-label="Refresh workbench data"
             >
               <Icon name="refresh" size={14} />
-              <span>Sync</span>
+              <span>{isLoading ? 'Syncing…' : 'Sync'}</span>
             </button>
           </div>
         </header>
 
         <div className={styles.demoStrip}>
           <div>
-            <strong>DEMO WORKBENCH</strong>
+            <span className={styles.demoBadge}>
+              {mode === 'live' ? 'Live firm session' : 'Demonstration workbench'}
+            </span>
             <span>
-              Illustrative accounting dataset · Period: Dec 2026 (as of 08 Dec 2026) · Currency: INR (₹) · Source: Arbor &amp; Co. sample ledgers
+              {mode === 'live'
+                ? `Connected to ${activeFirmLabel} · Role: ${currentUser?.active_role_code ?? 'Verified'}`
+                : 'Illustrative accounting dataset · Period: Dec 2026 (as of 08 Dec 2026) · Currency: INR (₹)'}
             </span>
           </div>
           {bannerMessage && (
@@ -739,43 +1100,103 @@ export function Dashboard() {
 
         <div className={styles.workbenchWrap}>
           <div className={styles.workbenchMain}>
+            {errorMessage && (
+              <div className={styles.permissionNotice} role="alert">
+                <strong>Workspace notice:</strong> {errorMessage}
+              </div>
+            )}
+
+            {/* Unified Segmented Workspace Switcher */}
+            <div className={styles.workspaceSwitcherBar}>
+              <div
+                className={styles.workspaceSegment}
+                role="navigation"
+                aria-label="Primary financial workspaces"
+              >
+                <button
+                  type="button"
+                  className={`${styles.workspaceSegmentBtn} ${
+                    view === 'overview' ? styles.workspaceSegmentBtnActive : ''
+                  }`}
+                  onClick={() => switchView('overview', '/dashboard')}
+                >
+                  Overview
+                </button>
+                <button
+                  type="button"
+                  className={`${styles.workspaceSegmentBtn} ${
+                    view === 'reconciliation' ? styles.workspaceSegmentBtnActive : ''
+                  }`}
+                  onClick={() =>
+                    switchView('reconciliation', '/dashboard?view=reconciliation')
+                  }
+                >
+                  Reconciliation
+                  <span>{reconciliations.length}</span>
+                </button>
+                <button
+                  type="button"
+                  className={`${styles.workspaceSegmentBtn} ${
+                    view === 'exceptions' ? styles.workspaceSegmentBtnActive : ''
+                  }`}
+                  onClick={() => switchView('exceptions', '/dashboard?view=exceptions')}
+                >
+                  Exceptions
+                  <span>{unresolvedItems.length}</span>
+                </button>
+                <button
+                  type="button"
+                  className={`${styles.workspaceSegmentBtn} ${
+                    view === 'close' ? styles.workspaceSegmentBtnActive : ''
+                  }`}
+                  onClick={() => switchView('close', '/dashboard?view=close')}
+                >
+                  Close readiness
+                  <span>{pendingApprovalItems.length}</span>
+                </button>
+              </div>
+              <span className={styles.workspacePolicyTag}>
+                Human sign-off mandatory
+              </span>
+            </div>
+
             {/* Compact Financial Close Control Strip */}
             <section
               className={styles.controlSummaryStrip}
               aria-label="Financial close control status"
             >
               <div className={styles.summaryCell}>
-                <span>CLOSE PERIOD</span>
-                <strong>Dec 2026</strong>
-                <small>As of 08 Dec 2026 · Day 8</small>
+                <span>Close period</span>
+                <strong>{mode === 'live' ? 'Active' : 'Dec 2026'}</strong>
+                <small>{mode === 'live' ? `${clients.length} client entities` : 'As of 08 Dec 2026 · Day 8'}</small>
               </div>
               <div className={styles.summaryCell}>
-                <span>PORTFOLIO COMPLETION</span>
-                <strong className={styles.tabular}>78%</strong>
-                <small>Demo portfolio · 5 active entities</small>
+                <span>Portfolio completion</span>
+                <strong className={styles.tabular}>{mode === 'live' ? averageCompletion : '78%'}</strong>
+                <small>{clients.length} active entities</small>
               </div>
               <div className={styles.summaryCell}>
-                <span>UNRESOLVED EXCEPTIONS</span>
+                <span>Unresolved exceptions</span>
                 <strong className={styles.tabular}>{unresolvedItems.length}</strong>
                 <small className={styles.tabular}>
-                  {formatInr(unresolvedExposure)} total exposure
+                  {formatAmount(unresolvedExposure)} total exposure
                 </small>
               </div>
               <div className={styles.summaryCell}>
-                <span>PENDING APPROVALS</span>
+                <span>Pending approvals</span>
                 <strong className={styles.tabular}>{pendingApprovalItems.length}</strong>
                 <small>Reviewed · awaiting partner sign-off</small>
               </div>
               <div className={styles.summaryCell}>
-                <span>CLOSE BLOCKERS</span>
+                <span>Close blockers</span>
                 <strong className={styles.tabular}>{blockerEntities.length} entities</strong>
-                <small>Northstar &amp; Aster require action</small>
+                <small>{blockerEntities.length > 0 ? 'Attention required' : 'No active blockers'}</small>
               </div>
             </section>
 
             {isLoading ? (
               <div className={styles.loadingState} role="status">
-                Refreshing reconciliation and exception queue…
+                Loading reconciliation and exception workspace…
               </div>
             ) : (
               <>
@@ -794,6 +1215,7 @@ export function Dashboard() {
                           <button
                             type="button"
                             className={styles.bulkButton}
+                            disabled={actionBusy}
                             onClick={handleBulkMarkReviewed}
                           >
                             Mark {selectedBulkIds.length} Reviewed
@@ -813,7 +1235,7 @@ export function Dashboard() {
                         aria-label="Filter by entity"
                       >
                         <option value="All">All entities</option>
-                        {INITIAL_CLIENTS.map((c) => (
+                        {clients.map((c) => (
                           <option key={c.id} value={c.name}>
                             {c.name}
                           </option>
@@ -875,7 +1297,7 @@ export function Dashboard() {
                         aria-label="Filter by assignee"
                       >
                         <option value="All">All assignees</option>
-                        {TEAM_MEMBERS.map((m) => (
+                        {uniqueAssignees.map((m) => (
                           <option key={m} value={m}>
                             {m}
                           </option>
@@ -898,13 +1320,13 @@ export function Dashboard() {
                             <th className={styles.checkCol}>
                               <span className={styles.srOnly}>Select</span>
                             </th>
-                            <th>REF / TYPE</th>
-                            <th>DISCREPANCY &amp; SOURCE ACCOUNT</th>
-                            <th>IMPACT (INR)</th>
-                            <th>AGE</th>
-                            <th>OWNER</th>
-                            <th>STATUS</th>
-                            <th>ACTION</th>
+                            <th>Ref / Type</th>
+                            <th>Discrepancy &amp; Source Account</th>
+                            <th>Impact</th>
+                            <th>Age</th>
+                            <th>Owner</th>
+                            <th>Status</th>
+                            <th>Action</th>
                           </tr>
                         </thead>
                         <tbody>
@@ -988,21 +1410,27 @@ export function Dashboard() {
 
                       {filteredExceptions.length === 0 && (
                         <div className={styles.emptyState}>
-                          <p>No exceptions match the selected accounting filters.</p>
-                          <button
-                            type="button"
-                            className={styles.resetFilterBtn}
-                            onClick={resetFilters}
-                          >
-                            Clear all filters
-                          </button>
+                          <p>
+                            {exceptions.length === 0
+                              ? 'No exceptions have been raised for the active firm yet.'
+                              : 'No exceptions match the selected accounting filters.'}
+                          </p>
+                          {exceptions.length > 0 && (
+                            <button
+                              type="button"
+                              className={styles.resetFilterBtn}
+                              onClick={resetFilters}
+                            >
+                              Clear all filters
+                            </button>
+                          )}
                         </div>
                       )}
                     </div>
                   </section>
                 )}
 
-                {/* Reconciliation Control View (also shown as compact section on Overview) */}
+                {/* Reconciliation Control View */}
                 {(view === 'reconciliation' || view === 'overview') && (
                   <section className={styles.panelTable}>
                     <div className={styles.panelHeader}>
@@ -1021,11 +1449,11 @@ export function Dashboard() {
                       <table>
                         <thead>
                           <tr>
-                            <th>ENTITY &amp; ACCOUNT</th>
-                            <th>SOURCE COMPARISON</th>
-                            <th>MATCH STATUS</th>
-                            <th>VARIANCE (INR)</th>
-                            <th>RATIONALE / EVIDENCE</th>
+                            <th>Entity &amp; Account</th>
+                            <th>Source Comparison</th>
+                            <th>Match Status</th>
+                            <th>Variance</th>
+                            <th>Rationale / Evidence</th>
                             <th />
                           </tr>
                         </thead>
@@ -1087,6 +1515,12 @@ export function Dashboard() {
                           ))}
                         </tbody>
                       </table>
+
+                      {filteredReconciliations.length === 0 && (
+                        <div className={styles.emptyState}>
+                          <p>No reconciliation runs or comparisons recorded yet.</p>
+                        </div>
+                      )}
                     </div>
                   </section>
                 )}
@@ -1102,13 +1536,13 @@ export function Dashboard() {
                         </p>
                       </div>
                       <span className={styles.resultCount}>
-                        Role: {role === 'partner' ? 'Partner / Approver' : 'Staff Preparer (Read-only)'}
+                        Role: {effectiveRole === 'partner' ? 'Partner / Approver' : 'Staff Preparer (Read-only)'}
                       </span>
                     </div>
 
-                    {role !== 'partner' && (
+                    {effectiveRole !== 'partner' && (
                       <div className={styles.permissionNotice}>
-                        <strong>Partner permission required for final sign-off:</strong> Switch active role to Partner / Approver in the sidebar to approve reviewed exceptions.
+                        <strong>Partner permission required for final sign-off:</strong> Only Partner / Approver roles can authorise reviewed exceptions.
                       </div>
                     )}
 
@@ -1116,12 +1550,12 @@ export function Dashboard() {
                       <table>
                         <thead>
                           <tr>
-                            <th>REF</th>
-                            <th>ENTITY &amp; ITEM</th>
-                            <th>IMPACT (INR)</th>
-                            <th>REVIEWER</th>
-                            <th>LATEST COMMENT</th>
-                            <th>DECISION STATUS</th>
+                            <th>Ref</th>
+                            <th>Entity &amp; Item</th>
+                            <th>Impact</th>
+                            <th>Reviewer</th>
+                            <th>Latest Comment</th>
+                            <th>Decision Status</th>
                             <th />
                           </tr>
                         </thead>
@@ -1170,6 +1604,12 @@ export function Dashboard() {
                           ))}
                         </tbody>
                       </table>
+
+                      {exceptions.length === 0 && (
+                        <div className={styles.emptyState}>
+                          <p>No exceptions are currently awaiting review.</p>
+                        </div>
+                      )}
                     </div>
                   </section>
                 )}
@@ -1181,7 +1621,7 @@ export function Dashboard() {
                       <div>
                         <h1>Audit &amp; Control Log</h1>
                         <p>
-                          Chronological activity history, evidence requests, assignments, and partner approvals (session-live demo log).
+                          Chronological activity history, evidence requests, assignments, and partner approvals.
                         </p>
                       </div>
                       <span className={styles.resultCount}>
@@ -1193,12 +1633,12 @@ export function Dashboard() {
                       <table>
                         <thead>
                           <tr>
-                            <th>TIMESTAMP</th>
-                            <th>ACTOR &amp; ROLE</th>
-                            <th>ENTITY</th>
-                            <th>REF</th>
-                            <th>ACTION</th>
-                            <th>DETAIL</th>
+                            <th>Timestamp</th>
+                            <th>Actor &amp; Role</th>
+                            <th>Entity</th>
+                            <th>Ref</th>
+                            <th>Action</th>
+                            <th>Detail</th>
                           </tr>
                         </thead>
                         <tbody>
@@ -1225,18 +1665,28 @@ export function Dashboard() {
                           ))}
                         </tbody>
                       </table>
+
+                      {filteredAudit.length === 0 && (
+                        <div className={styles.emptyState}>
+                          <p>
+                            {mode === 'live'
+                              ? 'Select an exception item to inspect its chronological activity trail.'
+                              : 'No audit events match your filter.'}
+                          </p>
+                        </div>
+                      )}
                     </div>
                   </section>
                 )}
 
-                {/* Client Entities (Overview bottom summary + Clients view) */}
+                {/* Client Entities */}
                 {(view === 'clients' || view === 'overview') && (
                   <section className={styles.panelTable}>
                     <div className={styles.panelHeader}>
                       <div>
                         <h2>Client Entity Close Status</h2>
                         <p>
-                          Period close readiness, open exceptions, and active close blockers across demo entities.
+                          Period close readiness, open exceptions, and active close blockers across entities.
                         </p>
                       </div>
                       <span className={styles.resultCount}>
@@ -1248,12 +1698,12 @@ export function Dashboard() {
                       <table>
                         <thead>
                           <tr>
-                            <th>CLIENT ENTITY</th>
-                            <th>CLOSE STATUS</th>
-                            <th>RECONCILIATION</th>
-                            <th>OPEN EXCEPTIONS</th>
-                            <th>CLOSE PROGRESS</th>
-                            <th>BLOCKER</th>
+                            <th>Client Entity</th>
+                            <th>Close Status</th>
+                            <th>Reconciliation</th>
+                            <th>Open Exceptions</th>
+                            <th>Close Progress</th>
+                            <th>Blocker</th>
                             <th />
                           </tr>
                         </thead>
@@ -1324,6 +1774,12 @@ export function Dashboard() {
                           ))}
                         </tbody>
                       </table>
+
+                      {filteredClients.length === 0 && (
+                        <div className={styles.emptyState}>
+                          <p>No client entities match the current filter.</p>
+                        </div>
+                      )}
                     </div>
                   </section>
                 )}
@@ -1333,15 +1789,19 @@ export function Dashboard() {
             <footer className={styles.dashboardFooter}>
               <span>ClientVault · Financial close &amp; exception workbench</span>
               <span>
-                Demo dataset · All figures illustrative · Authorised human sign-off required
+                {mode === 'live'
+                  ? 'Live firm session · Authorised human sign-off required'
+                  : 'Demonstration dataset · Illustrative records only · Authorised human sign-off required'}
               </span>
             </footer>
           </div>
 
           <InvestigationPanel
             item={selectedException}
-            role={role}
+            role={effectiveRole}
+            isLiveMode={mode === 'live'}
             auditEvents={auditLog}
+            busy={actionBusy}
             onClose={() => setSelectedId(null)}
             onAssign={handleAssign}
             onClassify={handleClassify}

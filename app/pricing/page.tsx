@@ -1,11 +1,203 @@
+import type { Metadata } from 'next';
 import Link from 'next/link';
+import Reveal from '@/components/Reveal';
+import styles from './pricing.module.css';
+
+export const metadata: Metadata = {
+  title: 'Pricing',
+  description: 'Explore ClientVault evaluation, firm-wide rollout, and deployment options.',
+};
+
+const plans = [
+  {
+    id: '01',
+    title: 'Pilot Evaluation',
+    subtitle: 'Evaluate ClientVault within your firm',
+    price: 'Scope-based',
+    priceNote: 'Defined individually after technical assessment',
+    action: 'Request a pilot',
+    href: '/contact',
+    features: [
+      'Locally runnable application in your environment',
+      'Defined evaluation period',
+      'Agreed client portfolio scope',
+      'Selected reconciliation sources',
+      'Tenant isolation, RBAC, and audit logging',
+    ],
+  },
+  {
+    id: '02',
+    title: 'Firm-wide Rollout',
+    subtitle: 'Coordinate financial close across teams',
+    price: 'Custom quote',
+    priceNote: 'Based on firm size and workflow requirements',
+    action: 'Discuss firm rollout',
+    href: '/contact',
+    featured: true,
+    features: [
+      'Portfolio-wide close visibility',
+      'Preparer, reviewer, and partner workflows',
+      'Configurable approval gates',
+      'Reviewer ownership and routing',
+      'Onboarding and technical support',
+      'Agreed release cadence',
+    ],
+  },
+  {
+    id: '03',
+    title: 'Deployment Assessment',
+    subtitle: 'Define the technical and operational scope',
+    price: 'Based on requirements',
+    priceNote: 'Commercial terms confirmed individually',
+    action: 'Discuss requirements',
+    href: '/contact',
+    features: [
+      'Deployment environment assessment',
+      'Integration and reconciliation requirements',
+      'Security and governance considerations',
+      'Data volume and workflow coverage',
+      'Support and maintenance expectations',
+    ],
+  },
+];
+
+const scopeDrivers = [
+  {
+    index: '01',
+    title: 'Firm profile',
+    detail: 'Number of reviewers, client entities, and operational teams.',
+  },
+  {
+    index: '02',
+    title: 'Workflow coverage',
+    detail: 'Reconciliation sources, document types, and exception workflows in scope.',
+  },
+  {
+    index: '03',
+    title: 'Deployment requirements',
+    detail: 'Local environment, security controls, and system integration needs.',
+  },
+  {
+    index: '04',
+    title: 'Ongoing support',
+    detail: 'Onboarding, team training, maintenance, and release cadence.',
+  },
+];
+
+const pricingFaqs = [
+  {
+    question: 'Is the pilot cloud-hosted?',
+    answer:
+      'The initial evaluation can be delivered as a locally runnable application installed within your firm’s designated environment, subject to technical and security requirements.',
+  },
+  {
+    question: 'Is the evaluation free?',
+    answer:
+      'Evaluation terms are agreed individually before a pilot begins. Contact us to confirm scope, duration, and responsibilities.',
+  },
+  {
+    question: 'Does ClientVault replace accounting software?',
+    answer:
+      'No. It works alongside existing general ledger and accounting systems to support close coordination and exception investigation.',
+  },
+  {
+    question: 'Can it post financial adjustments automatically?',
+    answer:
+      'No. Financial adjustments and ledger postings remain subject to review and approval by authorised firm personnel.',
+  },
+];
 
 export default function Pricing() {
-  return <>
-    <section className="page-hero page-width"><p className="section-number">COMMERCIAL APPROACH / 01</p><h1>Clear scope.<br /><span>Practical adoption.</span></h1><p className="page-hero-lede">ClientVault is being introduced through firm-level evaluation and deployment discussions. Pricing should reflect the scope of the workflow, the number of client accounts and the operating environment.</p></section>
-    <section className="pricing-intro page-width"><div><p className="section-number">INITIAL EVALUATION</p><h2>Begin with a<br /><span>defined pilot.</span></h2></div><div><p className="detail-lede">Validate the operating value before committing to a broader rollout.</p><p>An initial pilot can be scoped around a defined set of client accounts, selected reconciliation workflows and a mutually agreed evaluation period. The application can be supplied for local installation, subject to technical assessment.</p><p className="muted-copy">No public fixed price is stated at this stage. Commercial terms are confirmed after deployment requirements and pilot scope are understood.</p></div></section>
-    <section className="pricing-factors"><div className="page-width"><p className="section-number">WHAT SHAPES THE COMMERCIAL SCOPE</p><div className="factor-list"><div><span>01</span><h3>Firm profile</h3><p>Number of users, client accounts and operational teams.</p></div><div><span>02</span><h3>Workflow coverage</h3><p>Reconciliation sources, document types and exception workflows in scope.</p></div><div><span>03</span><h3>Deployment requirements</h3><p>Local environment, hardware, security and integration considerations.</p></div><div><span>04</span><h3>Ongoing support</h3><p>Training, maintenance, updates and service expectations.</p></div></div></div></section>
-    <section className="pricing-faq page-width"><p className="section-number">COMMON QUESTIONS</p><div className="faq-row"><h3>Is the pilot cloud-hosted?</h3><p>The initial evaluation can be delivered as a locally runnable application installed within the firm’s designated environment. The exact setup depends on the firm’s technical and security requirements.</p></div><div className="faq-row"><h3>Is the evaluation free?</h3><p>Evaluation terms are agreed individually before a pilot begins. Contact us to discuss the proposed scope, duration and responsibilities.</p></div><div className="faq-row"><h3>Does ClientVault replace accounting software?</h3><p>No. It is intended to support financial close, exception investigation and workflow coordination alongside existing accounting systems.</p></div><div className="faq-row"><h3>Can it post financial adjustments automatically?</h3><p>Financial adjustments and ledger postings remain subject to approval by authorised personnel.</p></div></section>
-    <section className="page-cta page-width"><h2>Discuss a scope<br /><span>appropriate for your firm.</span></h2><Link className="button button-primary" href="/contact">Request pricing discussion <span>↗</span></Link></section>
-  </>;
+  return (
+    <div className={styles.pricingPage}>
+      {/* SECTION 01 — EDITORIAL PRICING MATRIX */}
+      <section className={styles.heroBand}>
+        <div className="page-width">
+          <div className={styles.heroHeader}>
+            <h1>
+              Clear scope. <span>Practical adoption.</span>
+            </h1>
+            <p>
+              No publicly fixed pricing. Commercial terms reflect your firm’s workflow coverage, client portfolio size, and deployment model.
+            </p>
+          </div>
+
+          <div className={styles.tierMatrix}>
+            {plans.map((plan) => (
+              <article
+                key={plan.id}
+                className={`${styles.tierCol} ${plan.featured ? styles.tierColFeatured : ''}`}
+              >
+                <div className={styles.tierTop}>
+                  <div className={styles.tierMeta}>
+                    <span>{plan.id}</span>
+                    {plan.featured && (
+                      <span className="cv-pill cv-pill-teal">Firm-wide adoption</span>
+                    )}
+                  </div>
+                  <h2>{plan.title}</h2>
+                  <p className={styles.subtitle}>{plan.subtitle}</p>
+
+                  <div className={styles.priceBlock}>
+                    <div className={styles.price}>{plan.price}</div>
+                    <p className={styles.priceNote}>{plan.priceNote}</p>
+                  </div>
+
+                  <Link
+                    href={plan.href}
+                    className={`cv-btn ${plan.featured ? 'cv-btn-primary' : 'cv-btn-secondary'} ${styles.tierBtn}`}
+                  >
+                    {plan.action}
+                  </Link>
+                  <span className={styles.actionNote}>No publicly fixed pricing</span>
+                </div>
+
+                <ul className={styles.tierFeatures}>
+                  {plan.features.map((feature) => (
+                    <li key={feature}>{feature}</li>
+                  ))}
+                </ul>
+              </article>
+            ))}
+          </div>
+        </div>
+      </section>
+
+      {/* SECTION 02 — SCOPE DRIVERS & COMMERCIAL FAQ */}
+      <section id="scope-faq" className={styles.scopeBand}>
+        <div className="page-width">
+          <Reveal>
+            <div className={styles.scopeSplit}>
+              <div>
+                <h2 className={styles.subHeading}>What shapes commercial scope</h2>
+                <div className={styles.driverList}>
+                  {scopeDrivers.map((driver) => (
+                    <div key={driver.index} className={styles.driverRow}>
+                      <span>{driver.index}</span>
+                      <div>
+                        <strong>{driver.title}</strong>
+                        <p>{driver.detail}</p>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+
+              <div>
+                <h2 className={styles.subHeading}>Commercial &amp; pilot questions</h2>
+                <div className={styles.faqList}>
+                  {pricingFaqs.map((faq) => (
+                    <div key={faq.question} className={styles.faqItem}>
+                      <h3>{faq.question}</h3>
+                      <p>{faq.answer}</p>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            </div>
+          </Reveal>
+        </div>
+      </section>
+    </div>
+  );
 }

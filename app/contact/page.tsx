@@ -1,4 +1,5 @@
 'use client';
+
 import Link from 'next/link';
 import { FormEvent, KeyboardEvent, useRef, useState } from 'react';
 import styles from './contact-faq.module.css';
@@ -62,16 +63,56 @@ const faqs = [
 
 export default function Contact() {
   const [submitted, setSubmitted] = useState(false);
+  const [copied, setCopied] = useState(false);
+  const [formError, setFormError] = useState('');
   const [form, setForm] = useState({ name: '', firm: '', email: '', size: '', message: '' });
   const [openIds, setOpenIds] = useState<string[]>([]);
   const triggerRefs = useRef<(HTMLButtonElement | null)[]>([]);
 
+  function buildSummaryText() {
+    return `Name: ${form.name.trim()}\nFirm: ${form.firm.trim()}\nEmail: ${form.email.trim()}\nClient portfolio: ${form.size}\n\n${form.message.trim()}`;
+  }
+
+  function validateForm(): string | null {
+    if (!form.name.trim() || !form.firm.trim() || !form.email.trim() || !form.size || !form.message.trim()) {
+      return 'Complete all enquiry fields before preparing the message.';
+    }
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.email.trim())) {
+      return 'Enter a valid business email address.';
+    }
+    return null;
+  }
+
   function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
-    const subject = encodeURIComponent(`ClientVault enquiry — ${form.firm}`);
-    const body = encodeURIComponent(`Name: ${form.name}\nFirm: ${form.firm}\nEmail: ${form.email}\nClient portfolio: ${form.size}\n\n${form.message}`);
+    setFormError('');
+    setCopied(false);
+
+    const validationError = validateForm();
+    if (validationError) {
+      setFormError(validationError);
+      return;
+    }
+
+    const subject = encodeURIComponent(`ClientVault enquiry — ${form.firm.trim()}`);
+    const body = encodeURIComponent(buildSummaryText());
     window.location.href = `mailto:hello@clientvault.example?subject=${subject}&body=${body}`;
     setSubmitted(true);
+  }
+
+  async function copyEnquiry() {
+    setFormError('');
+    const validationError = validateForm();
+    if (validationError) {
+      setFormError(validationError);
+      return;
+    }
+    try {
+      await navigator.clipboard.writeText(buildSummaryText());
+      setCopied(true);
+    } catch {
+      setFormError('Clipboard access was unavailable. Please use Prepare enquiry to open your mail client.');
+    }
   }
 
   function toggleFaq(id: string) {
@@ -98,76 +139,208 @@ export default function Contact() {
     }
   }
 
-  return <>
-    <section className="page-hero page-width"><p className="section-number">CONTACT / 01</p><h1>Start a<br /><span>conversation.</span></h1><p className="page-hero-lede">Tell us how your firm manages monthly close, reconciliations and unresolved exceptions. We can assess whether ClientVault is suitable for a controlled evaluation.</p></section>
-    <section className="contact-section page-width"><div className="contact-information"><p className="section-number">PRODUCT ENQUIRIES</p><h2>Discuss your<br /><span>operating requirements.</span></h2><p>Use this form for product discussions, pilot enquiries, deployment questions and commercial scope.</p><div className="contact-detail"><span>GENERAL ENQUIRIES</span><a href="mailto:hello@clientvault.example">hello@clientvault.example</a></div><div className="contact-detail"><span>RESPONSE</span><p>Enquiries are reviewed by the ClientVault team.</p></div><p className="muted-copy contact-privacy">Please do not submit bank statements, customer records, credentials or other confidential financial information through this contact form.</p></div>
-      <form className="contact-form" onSubmit={submit}><div className="form-heading"><span>ENQUIRY FORM</span><span>ALL FIELDS REQUIRED</span></div><label>Your name<input required value={form.name} onChange={e => setForm({ ...form, name: e.target.value })} placeholder="Full name" /></label><label>Firm name<input required value={form.firm} onChange={e => setForm({ ...form, firm: e.target.value })} placeholder="Accounting or bookkeeping firm" /></label><label>Business email<input required type="email" value={form.email} onChange={e => setForm({ ...form, email: e.target.value })} placeholder="name@firm.com" /></label><label>Approximate client portfolio<select required value={form.size} onChange={e => setForm({ ...form, size: e.target.value })}><option value="">Select portfolio size</option><option>1–10 clients</option><option>11–30 clients</option><option>31–75 clients</option><option>76–150 clients</option><option>More than 150 clients</option></select></label><label>What would you like to discuss?<textarea required rows={5} value={form.message} onChange={e => setForm({ ...form, message: e.target.value })} placeholder="Briefly describe your current close and reconciliation process." /></label><button type="submit" className="button button-primary">Prepare enquiry <span>↗</span></button>{submitted && <p className="form-confirmation">Your email application should open with the enquiry details. Review the message and send it to complete your enquiry.</p>}<p className="form-disclaimer">Submitting this form opens your email application. No information is transmitted to a ClientVault server by this demonstration form.</p></form>
-    </section>
+  return (
+    <>
+      <section className="cv-page-hero">
+        <div className="page-width">
+          <h1>
+            Start a <span>conversation.</span>
+          </h1>
+          <p className="cv-page-hero-lede">
+            Tell us how your firm manages monthly close and reconciliations so we can scope a controlled evaluation.
+          </p>
+        </div>
+      </section>
 
-    <section className={styles.faqSection} aria-labelledby="contact-faqs-heading">
-      <div className={`page-width ${styles.faqGrid}`}>
-        <h2 id="contact-faqs-heading" className={styles.faqHeading}>FAQs</h2>
+      <section className="cv-page-band-stone">
+        <div className="page-width cv-contact-grid">
+          <div className="cv-contact-info">
+            <h2>Discuss your operating requirements.</h2>
+            <p>
+              For product walkthroughs, pilot scope, and deployment requirements.
+            </p>
 
-        <div>
-          <div className={styles.faqList}>
-            {faqs.map((faq, index) => {
-              const isOpen = openIds.includes(faq.id);
-              const triggerId = `faq-trigger-${faq.id}`;
-              const panelId = `faq-panel-${faq.id}`;
+            <div className="cv-contact-meta-list">
+              <div className="cv-contact-meta-item">
+                <span>GENERAL ENQUIRIES</span>
+                <a href="mailto:hello@clientvault.example">hello@clientvault.example</a>
+              </div>
+              <div className="cv-contact-meta-item">
+                <span>RESPONSE PROCESS</span>
+                <p>Enquiries are reviewed directly by the ClientVault team.</p>
+              </div>
+            </div>
 
-              return (
-                <div key={faq.id} className={styles.faqItem}>
-                  <h3 className={styles.faqItemHeading}>
-                    <button
-                      ref={(el) => {
-                        triggerRefs.current[index] = el;
-                      }}
-                      id={triggerId}
-                      type="button"
-                      className={styles.faqTrigger}
-                      aria-expanded={isOpen}
-                      aria-controls={panelId}
-                      onClick={() => toggleFaq(faq.id)}
-                      onKeyDown={(e) => handleAccordionKeyDown(e, index)}
-                    >
-                      <span>{faq.question}</span>
-                      <svg
-                        className={`${styles.chevron} ${isOpen ? styles.chevronOpen : ''}`}
-                        width="18"
-                        height="18"
-                        viewBox="0 0 24 24"
-                        fill="none"
-                        stroke="currentColor"
-                        strokeWidth="1.9"
-                        strokeLinecap="round"
-                        strokeLinejoin="round"
-                        aria-hidden="true"
-                      >
-                        <path d="m6 9 6 6 6-6" />
-                      </svg>
-                    </button>
-                  </h3>
-                  <div
-                    id={panelId}
-                    role="region"
-                    aria-labelledby={triggerId}
-                    className={styles.faqPanel}
-                    hidden={!isOpen}
-                  >
-                    <p>{faq.answer}</p>
-                  </div>
-                </div>
-              );
-            })}
+            <p className="cv-contact-privacy">
+              Do not submit bank statements, client records, or credentials through this form.
+            </p>
           </div>
 
-          <div className={styles.moreWrap}>
-            <Link href="/pricing" className={styles.moreLink}>
-              See more frequently asked questions
-            </Link>
+          <form className="cv-form-card" onSubmit={submit} noValidate>
+            <h3 className="cv-form-title">Product &amp; pilot enquiry</h3>
+
+            <div className="cv-form-grid">
+              <label className="cv-field-group">
+                <span>Your name</span>
+                <input
+                  className="cv-input"
+                  required
+                  value={form.name}
+                  onChange={(e) => setForm({ ...form, name: e.target.value })}
+                  placeholder="Full name"
+                />
+              </label>
+
+              <label className="cv-field-group">
+                <span>Firm name</span>
+                <input
+                  className="cv-input"
+                  required
+                  value={form.firm}
+                  onChange={(e) => setForm({ ...form, firm: e.target.value })}
+                  placeholder="Accounting or bookkeeping firm"
+                />
+              </label>
+            </div>
+
+            <div className="cv-form-grid">
+              <label className="cv-field-group">
+                <span>Business email</span>
+                <input
+                  className="cv-input"
+                  required
+                  type="email"
+                  value={form.email}
+                  onChange={(e) => setForm({ ...form, email: e.target.value })}
+                  placeholder="name@firm.com"
+                />
+              </label>
+
+              <label className="cv-field-group">
+                <span>Approximate client portfolio</span>
+                <select
+                  className="cv-select"
+                  required
+                  value={form.size}
+                  onChange={(e) => setForm({ ...form, size: e.target.value })}
+                >
+                  <option value="">Select portfolio size</option>
+                  <option>1–10 clients</option>
+                  <option>11–30 clients</option>
+                  <option>31–75 clients</option>
+                  <option>76–150 clients</option>
+                  <option>More than 150 clients</option>
+                </select>
+              </label>
+            </div>
+
+            <label className="cv-field-group">
+              <span>What would you like to discuss?</span>
+              <textarea
+                className="cv-textarea"
+                required
+                rows={5}
+                value={form.message}
+                onChange={(e) => setForm({ ...form, message: e.target.value })}
+                placeholder="Briefly describe your current close and reconciliation process."
+              />
+            </label>
+
+            {formError && (
+              <p className="cv-form-error" role="alert">
+                {formError}
+              </p>
+            )}
+
+            <div className="cv-form-actions">
+              <button type="submit" className="cv-btn cv-btn-primary">
+                Prepare enquiry <span aria-hidden="true">→</span>
+              </button>
+              <button type="button" className="cv-btn cv-btn-secondary" onClick={copyEnquiry}>
+                {copied ? 'Summary copied' : 'Copy summary'}
+              </button>
+            </div>
+
+            {submitted && (
+              <p className="cv-form-success" role="status">
+                Your email application should open with the enquiry details. Review the message and send it to complete your enquiry.
+              </p>
+            )}
+
+            <p className="cv-form-note">
+              Submitting this form opens your email application. No information is transmitted to a ClientVault server by this form.
+            </p>
+          </form>
+        </div>
+      </section>
+
+      <section className={styles.faqSection} aria-labelledby="contact-faqs-heading">
+        <div className={`page-width ${styles.faqGrid}`}>
+          <h2 id="contact-faqs-heading" className={styles.faqHeading}>
+            Frequently asked questions
+          </h2>
+
+          <div>
+            <div className={styles.faqList}>
+              {faqs.map((faq, index) => {
+                const isOpen = openIds.includes(faq.id);
+                const triggerId = `faq-trigger-${faq.id}`;
+                const panelId = `faq-panel-${faq.id}`;
+
+                return (
+                  <div key={faq.id} className={styles.faqItem}>
+                    <h3 className={styles.faqItemHeading}>
+                      <button
+                        ref={(el) => {
+                          triggerRefs.current[index] = el;
+                        }}
+                        id={triggerId}
+                        type="button"
+                        className={styles.faqTrigger}
+                        aria-expanded={isOpen}
+                        aria-controls={panelId}
+                        onClick={() => toggleFaq(faq.id)}
+                        onKeyDown={(e) => handleAccordionKeyDown(e, index)}
+                      >
+                        <span>{faq.question}</span>
+                        <svg
+                          className={`${styles.chevron} ${isOpen ? styles.chevronOpen : ''}`}
+                          width="18"
+                          height="18"
+                          viewBox="0 0 24 24"
+                          fill="none"
+                          stroke="currentColor"
+                          strokeWidth="1.9"
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
+                          aria-hidden="true"
+                        >
+                          <path d="m6 9 6 6 6-6" />
+                        </svg>
+                      </button>
+                    </h3>
+                    <div
+                      id={panelId}
+                      role="region"
+                      aria-labelledby={triggerId}
+                      className={styles.faqPanel}
+                      hidden={!isOpen}
+                    >
+                      <p>{faq.answer}</p>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+
+            <div className={styles.moreWrap}>
+              <Link href="/pricing" className="cv-inline-link">
+                See pilot &amp; commercial FAQs <span aria-hidden="true">→</span>
+              </Link>
+            </div>
           </div>
         </div>
-      </div>
-    </section>
-  </>;
+      </section>
+    </>
+  );
 }
