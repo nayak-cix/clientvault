@@ -8,7 +8,8 @@ from typing import Any
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, sessionmaker
 
-from app.core.exceptions import ConflictError, NotFoundError
+from app.core.currencies import validate_currency_code
+from app.core.exceptions import ConflictError, NotFoundError, ValidationError
 from app.db.models.accounting import Client
 from app.db.session import tenant_session
 from app.repositories.clients import ClientRepository
@@ -24,6 +25,7 @@ from app.schemas.clients import (
     ClientUpdateRequest,
 )
 from app.security.audit import AuditService
+from app.services._fx_governance import assert_client_abac, should_enforce_client_abac
 from app.services.auth_service import AuthContext
 from app.services.authorization_service import AuthorizationService
 
@@ -114,6 +116,7 @@ class ClientService:
             client = ClientRepository(ts, firm_id).get_by_id(client_id)
             if client is None:
                 raise NotFoundError("Client was not found")
+            assert_client_abac(ts, ctx, firm_id, client.id, require_write=False)
             return ClientResponse.model_validate(client)
 
     def list_clients(
@@ -132,6 +135,7 @@ class ClientService:
         assert firm_id is not None
 
         with tenant_session(self._session_factory, firm_id) as ts:
+            enforce_abac = should_enforce_client_abac(ts, ctx, firm_id)
             items, total = ClientRepository(ts, firm_id).list_paginated(
                 offset=offset,
                 limit=limit,
@@ -139,6 +143,8 @@ class ClientService:
                 search=search,
                 sort_by=sort_by,
                 sort_order=sort_order,
+                enforce_client_grants=enforce_abac,
+                actor_membership_id=ctx.active_membership_id,
             )
             return [ClientResponse.model_validate(c) for c in items], total
 
@@ -160,6 +166,7 @@ class ClientService:
             client = repo.get_by_id(client_id, for_update=True)
             if client is None:
                 raise NotFoundError("Client was not found")
+            assert_client_abac(ts, ctx, firm_id, client.id, require_write=True)
             if client.status == "archived":
                 raise ConflictError("Archived clients cannot be modified")
 
@@ -168,6 +175,7 @@ class ClientService:
                 "status": client.status,
                 "functional_currency": client.functional_currency,
             }
+            currency_governance_audit: dict[str, Any] = {}
             if payload.legal_name is not None:
                 client.legal_name = payload.legal_name.strip()
             if payload.sector is not None:
@@ -175,7 +183,42 @@ class ClientService:
             if payload.registration_ref is not None:
                 client.registration_ref = payload.registration_ref.strip()
             if payload.functional_currency is not None:
-                client.functional_currency = payload.functional_currency
+                try:
+                    new_currency = validate_currency_code(
+                        payload.functional_currency
+                    ).code
+                except ValueError as exc:
+                    raise ValidationError(str(exc)) from exc
+                if new_currency != client.functional_currency:
+                    gov = repo.get_currency_governance_snapshot(client.id)
+                    if (
+                        int(gov["posted_transactions_count"]) > 0
+                        or int(gov["ledger_entries_count"]) > 0
+                        or int(gov.get("journal_entries_count", 0)) > 0
+                        or int(gov.get("fx_revaluation_runs_count", 0)) > 0
+                        or int(gov.get("settlement_allocations_count", 0)) > 0
+                        or int(gov.get("presentation_translation_runs_count", 0)) > 0
+                        or int(gov["fx_snapshots_count"]) > 0
+                    ):
+                        raise ConflictError(
+                            "Cannot change client functional_currency after posted transactions, "
+                            "ledger entries, journal entries, FX revaluations, settlements, translations, "
+                            "or FX translation snapshots exist. Historical financial records remain immutable "
+                            "in their original currencies."
+                        )
+                    if int(gov["draft_transactions_count"]) > 0:
+                        raise ConflictError(
+                            "Cannot change client functional_currency while draft/imported transactions exist. "
+                            "Void or resolve draft transactions before changing functional_currency."
+                        )
+                    client.functional_currency = new_currency
+                    currency_governance_audit = {
+                        "functional_currency_changed": True,
+                        "preserved_coa_currencies": gov["coa_currencies"],
+                        "preserved_financial_account_currencies": gov[
+                            "financial_account_currencies"
+                        ],
+                    }
             if payload.status is not None:
                 client.status = payload.status
             ts.flush()
@@ -194,6 +237,7 @@ class ClientService:
                     "legal_name": client.legal_name,
                     "status": client.status,
                     "functional_currency": client.functional_currency,
+                    **currency_governance_audit,
                 },
             )
             return ClientResponse.model_validate(client)
@@ -210,6 +254,7 @@ class ClientService:
             client = repo.get_by_id(client_id, for_update=True)
             if client is None:
                 raise NotFoundError("Client was not found")
+            assert_client_abac(ts, ctx, firm_id, client.id, require_write=True)
             if client.status == "archived":
                 return ClientResponse.model_validate(client)
 
@@ -243,6 +288,7 @@ class ClientService:
             client = repo.get_by_id(client_id)
             if client is None:
                 raise NotFoundError("Client was not found")
+            assert_client_abac(ts, ctx, firm_id, client.id, require_write=False)
             counts = repo.get_operational_counts(client.id)
             return ClientOperationalStatusResponse(
                 client_id=client.id,

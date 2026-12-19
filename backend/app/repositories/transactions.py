@@ -16,6 +16,7 @@ from app.db.models.accounting import (
     LedgerEntry,
     Transaction,
 )
+from app.db.models.rag import ClientAccessGrant
 from app.repositories.base import TenantScopedRepository
 
 _TX_SORT_COLUMNS = {
@@ -29,13 +30,16 @@ _TX_SORT_COLUMNS = {
 class AccountingAccountRepository(TenantScopedRepository[ChartOfAccount]):
     model = ChartOfAccount
 
-    def get_coa_by_id(self, coa_id: uuid.UUID) -> ChartOfAccount | None:
-        return self.session.execute(
-            select(ChartOfAccount).where(
-                ChartOfAccount.firm_id == self.firm_id,
-                ChartOfAccount.id == coa_id,
-            )
-        ).scalar_one_or_none()
+    def get_coa_by_id(
+        self, coa_id: uuid.UUID, *, for_update: bool = False
+    ) -> ChartOfAccount | None:
+        stmt = select(ChartOfAccount).where(
+            ChartOfAccount.firm_id == self.firm_id,
+            ChartOfAccount.id == coa_id,
+        )
+        if for_update:
+            stmt = stmt.with_for_update()
+        return self.session.execute(stmt).scalar_one_or_none()
 
     def create_coa(
         self,
@@ -47,6 +51,11 @@ class AccountingAccountRepository(TenantScopedRepository[ChartOfAccount]):
         normal_balance: str,
         currency: str,
         parent_account_id: uuid.UUID | None,
+        monetary_classification: str = "unclassified",
+        fx_revalue_enabled: bool = False,
+        fx_treatment_role: str = "none",
+        historical_rate_tracking: bool = False,
+        is_net_investment_item: bool = False,
     ) -> ChartOfAccount:
         coa = ChartOfAccount(
             firm_id=self.firm_id,
@@ -57,6 +66,11 @@ class AccountingAccountRepository(TenantScopedRepository[ChartOfAccount]):
             normal_balance=normal_balance,
             currency=currency,
             parent_account_id=parent_account_id,
+            monetary_classification=monetary_classification,
+            fx_revalue_enabled=fx_revalue_enabled,
+            fx_treatment_role=fx_treatment_role,
+            historical_rate_tracking=historical_rate_tracking,
+            is_net_investment_item=is_net_investment_item,
         )
         self.session.add(coa)
         self.session.flush()
@@ -187,6 +201,8 @@ class TransactionRepository(TenantScopedRepository[Transaction]):
         direction: str | None = None,
         sort_by: str = "transaction_date",
         sort_order: str = "desc",
+        enforce_client_grants: bool = False,
+        actor_membership_id: uuid.UUID | None = None,
     ) -> tuple[list[Transaction], int]:
         if sort_by not in _TX_SORT_COLUMNS:
             raise ValidationError(f"Unsupported sort_by field '{sort_by}'")
@@ -204,6 +220,18 @@ class TransactionRepository(TenantScopedRepository[Transaction]):
             base = base.where(Transaction.status == status)
         if direction is not None:
             base = base.where(Transaction.direction == direction)
+        if enforce_client_grants:
+            if actor_membership_id is None:
+                return [], 0
+            base = base.where(
+                select(ClientAccessGrant.id)
+                .where(
+                    ClientAccessGrant.firm_id == self.firm_id,
+                    ClientAccessGrant.membership_id == actor_membership_id,
+                    ClientAccessGrant.client_id == Transaction.client_id,
+                )
+                .exists()
+            )
 
         total = int(
             self.session.execute(

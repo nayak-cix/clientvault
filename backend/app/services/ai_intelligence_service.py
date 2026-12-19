@@ -5,8 +5,8 @@ from __future__ import annotations
 import logging
 import uuid
 from datetime import datetime, timezone
-from decimal import Decimal
-from typing import Any
+from decimal import Decimal, InvalidOperation
+from typing import Any, Sequence
 
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session, sessionmaker
@@ -16,6 +16,7 @@ from app.ai.ocr import OcrProvider
 from app.ai.reconciliation_assistant import generate_reconciliation_candidates
 from app.ai.security import sanitize_untrusted_text
 from app.core.config import AppSettings
+from app.core.currencies import quantize_for_currency, validate_currency_code
 from app.core.exceptions import NotFoundError, ValidationError
 from app.db.models.accounting import LedgerEntry, Transaction
 from app.db.models.operations import Document, EvidenceLink, ExceptionRecord, InvestigationRecord
@@ -42,6 +43,57 @@ from app.services.auth_service import AuthContext
 from app.services.authorization_service import AuthorizationService
 
 logger = logging.getLogger("clientvault.ai.intelligence")
+
+
+def detect_unusual_amounts_by_currency(
+    transactions: Sequence[Any],
+) -> list[dict[str, Any]]:
+    """Compute Decimal mean + 2*std anomaly findings strictly within each valid currency cohort."""
+    grouped: dict[str, list[tuple[Any, Decimal]]] = {}
+    for tx in transactions:
+        raw_cur = getattr(tx, "currency", None)
+        raw_amt = getattr(tx, "amount", None)
+        if not isinstance(raw_cur, str) or raw_amt is None:
+            continue
+        try:
+            norm_cur = validate_currency_code(raw_cur.strip().upper()).code
+            amt = raw_amt if isinstance(raw_amt, Decimal) else Decimal(str(raw_amt))
+        except (ValueError, InvalidOperation, TypeError):
+            continue
+        if not amt.is_finite():
+            continue
+        grouped.setdefault(norm_cur, []).append((tx, amt))
+
+    findings: list[dict[str, Any]] = []
+    for cur in sorted(grouped):
+        cohort = grouped[cur]
+        if len(cohort) < 3:
+            continue
+        count = Decimal(len(cohort))
+        mean_amt = sum((amt for _, amt in cohort), Decimal("0")) / count
+        var_amt = (
+            sum(((amt - mean_amt) ** 2 for _, amt in cohort), Decimal("0")) / count
+        )
+        if var_amt <= Decimal("0"):
+            continue
+        std_amt = var_amt.sqrt()
+        threshold = mean_amt + (Decimal("2") * std_amt)
+        display_threshold = quantize_for_currency(threshold, cur)
+        for tx, amt in cohort:
+            if amt > threshold:
+                findings.append(
+                    {
+                        "category": "unusual_transaction_amount",
+                        "deterministic": True,
+                        "entity_type": "transaction",
+                        "entity_id": str(tx.id),
+                        "currency": cur,
+                        "explanation": (
+                            f"Amount {cur} {amt} exceeds {cur} statistical threshold {display_threshold}"
+                        ),
+                    }
+                )
+    return findings
 
 
 class AiIntelligenceService:
@@ -137,26 +189,10 @@ class AiIntelligenceService:
                     }
                 )
 
-            # 2. Statistical / unusual transaction amount detection (mean + 2*std over client history)
-            if len(client_txs) >= 3:
-                amounts = [float(tx.amount) for tx in client_txs]
-                mean_amt = sum(amounts) / len(amounts)
-                var_amt = sum((a - mean_amt) ** 2 for a in amounts) / len(amounts)
-                std_amt = var_amt ** 0.5
-                threshold = mean_amt + (2.0 * std_amt)
-                for tx in client_txs:
-                    if std_amt > 0 and float(tx.amount) > threshold:
-                        deterministic_findings.append(
-                            {
-                                "category": "unusual_transaction_amount",
-                                "deterministic": True,
-                                "entity_type": "transaction",
-                                "entity_id": str(tx.id),
-                                "explanation": (
-                                    f"Amount {tx.amount} exceeds client statistical threshold {threshold:.2f}"
-                                ),
-                            }
-                        )
+            # 2. Statistical / unusual transaction amount detection (Decimal mean + 2*std grouped by currency)
+            deterministic_findings.extend(
+                detect_unusual_amounts_by_currency(client_txs)
+            )
 
             # 3. Repeated exception pattern detection
             exc_count = int(
@@ -329,6 +365,23 @@ class AiIntelligenceService:
                     "advisory_only": True,
                 },
             )
+            if self._observability is not None:
+                self._observability.record_trace(
+                    firm_id=firm_id,
+                    actor_membership_id=ctx.active_membership_id,
+                    operation_type="analysis",
+                    provider_name=provider_name,
+                    model_name=model_name,
+                    prompt_version="p5-exc-intel-v1",
+                    status="succeeded",
+                    metadata={
+                        "analysis_id": str(analysis.id),
+                        "analysis_kind": "exception_intelligence",
+                        "deterministic_count": len(deterministic_findings),
+                        "hypothesis_count": len(ai_hypotheses),
+                    },
+                    session=ts,
+                )
             return AiAnalysisResultResponse.model_validate(analysis)
 
     def suggest_reconciliations(

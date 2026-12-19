@@ -192,6 +192,18 @@ class ChartOfAccount(UUIDPrimaryKeyMixin, TimestampMixin, Base):
             name="normal_balance_valid",
         ),
         CheckConstraint("currency ~ '^[A-Z]{3}$'", name="currency_iso4217"),
+        CheckConstraint(
+            "monetary_classification IN ('monetary', 'non_monetary_historical', 'non_monetary_fair_value', 'not_applicable', 'unclassified')",
+            name="monetary_classification_valid",
+        ),
+        CheckConstraint(
+            "fx_treatment_role IN ('none', 'realized_gain_loss', 'unrealized_gain_loss', 'oci_translation_reserve', 'oci_fx_non_monetary', 'fx_rounding_variance')",
+            name="fx_treatment_role_valid",
+        ),
+        CheckConstraint(
+            "NOT fx_revalue_enabled OR monetary_classification = 'monetary'",
+            name="revalue_requires_monetary",
+        ),
         Index("ix_coa_firm_client", "firm_id", "client_id"),
     )
 
@@ -206,6 +218,36 @@ class ChartOfAccount(UUIDPrimaryKeyMixin, TimestampMixin, Base):
         UUID(as_uuid=True), nullable=True
     )
     is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    monetary_classification: Mapped[str] = mapped_column(
+        String(32),
+        nullable=False,
+        default="unclassified",
+        server_default=text("'unclassified'"),
+    )
+    fx_revalue_enabled: Mapped[bool] = mapped_column(
+        Boolean,
+        nullable=False,
+        default=False,
+        server_default=text("false"),
+    )
+    fx_treatment_role: Mapped[str] = mapped_column(
+        String(32),
+        nullable=False,
+        default="none",
+        server_default=text("'none'"),
+    )
+    historical_rate_tracking: Mapped[bool] = mapped_column(
+        Boolean,
+        nullable=False,
+        default=False,
+        server_default=text("false"),
+    )
+    is_net_investment_item: Mapped[bool] = mapped_column(
+        Boolean,
+        nullable=False,
+        default=False,
+        server_default=text("false"),
+    )
 
 
 class FinancialAccount(UUIDPrimaryKeyMixin, TimestampMixin, Base):
@@ -338,8 +380,285 @@ class Transaction(UUIDPrimaryKeyMixin, CreatedAtMixin, Base):
     raw_payload_hash: Mapped[str] = mapped_column(String(64), nullable=False)
 
 
+class EntityFxPolicy(UUIDPrimaryKeyMixin, TimestampMixin, Base):
+    """Configurable IAS 21 functional-currency accounting policy (firm default or client override)."""
+
+    __tablename__ = "entity_fx_policies"
+    __table_args__ = (
+        UniqueConstraint("firm_id", "id", name="uq_efxp_firm_id"),
+        ForeignKeyConstraint(["firm_id"], ["firms.id"], ondelete="RESTRICT", name="fk_efxp_firm"),
+        ForeignKeyConstraint(
+            ["firm_id", "client_id"],
+            ["clients.firm_id", "clients.id"],
+            ondelete="RESTRICT",
+            name="fk_efxp_client",
+        ),
+        ForeignKeyConstraint(
+            ["firm_id", "default_unrealized_fx_gl_account_id"],
+            ["chart_of_accounts.firm_id", "chart_of_accounts.id"],
+            ondelete="RESTRICT",
+            name="fk_efxp_unrealized_gl",
+        ),
+        ForeignKeyConstraint(
+            ["firm_id", "default_realized_fx_gl_account_id"],
+            ["chart_of_accounts.firm_id", "chart_of_accounts.id"],
+            ondelete="RESTRICT",
+            name="fk_efxp_realized_gl",
+        ),
+        ForeignKeyConstraint(
+            ["firm_id", "default_oci_translation_gl_account_id"],
+            ["chart_of_accounts.firm_id", "chart_of_accounts.id"],
+            ondelete="RESTRICT",
+            name="fk_efxp_oci_trans_gl",
+        ),
+        ForeignKeyConstraint(
+            ["firm_id", "default_oci_non_monetary_gl_account_id"],
+            ["chart_of_accounts.firm_id", "chart_of_accounts.id"],
+            ondelete="RESTRICT",
+            name="fk_efxp_oci_nonmon_gl",
+        ),
+        ForeignKeyConstraint(
+            ["firm_id", "default_rounding_gl_account_id"],
+            ["chart_of_accounts.firm_id", "chart_of_accounts.id"],
+            ondelete="RESTRICT",
+            name="fk_efxp_rounding_gl",
+        ),
+        ForeignKeyConstraint(
+            ["firm_id", "updated_by_membership_id"],
+            ["firm_memberships.firm_id", "firm_memberships.id"],
+            ondelete="RESTRICT",
+            name="fk_efxp_actor",
+        ),
+        CheckConstraint("version >= 1", name="version_positive"),
+        CheckConstraint(
+            "revaluation_reversal_policy IN ('no_reversal_cumulative', 'auto_reverse_next_period')",
+            name="reversal_policy_valid",
+        ),
+        CheckConstraint(
+            "spot_rate_max_age_hours IS NULL OR (spot_rate_max_age_hours >= 1 AND spot_rate_max_age_hours <= 8760)",
+            name="spot_age_valid",
+        ),
+        CheckConstraint(
+            "closing_rate_max_age_hours IS NULL OR (closing_rate_max_age_hours >= 1 AND closing_rate_max_age_hours <= 8760)",
+            name="closing_age_valid",
+        ),
+        CheckConstraint(
+            "rounding_policy IN ('ROUND_HALF_UP', 'ROUND_HALF_EVEN')",
+            name="rounding_policy_valid",
+        ),
+        CheckConstraint(
+            "max_rounding_residual_abs IS NULL OR max_rounding_residual_abs >= 0",
+            name="max_rounding_non_negative",
+        ),
+        CheckConstraint(
+            "income_expense_translation_method IN ('transaction_date', 'period_average')",
+            name="ie_method_valid",
+        ),
+        Index(
+            "uq_efxp_firm_default_active",
+            "firm_id",
+            unique=True,
+            postgresql_where=text("client_id IS NULL AND is_active = true"),
+        ),
+        Index(
+            "uq_efxp_client_active",
+            "firm_id",
+            "client_id",
+            unique=True,
+            postgresql_where=text("client_id IS NOT NULL AND is_active = true"),
+        ),
+    )
+
+    firm_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
+    client_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
+    version: Mapped[int] = mapped_column(Integer, nullable=False, default=1, server_default=text("1"))
+    is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True, server_default=text("true"))
+    allow_legacy_single_sided_posting: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=True, server_default=text("true")
+    )
+    revaluation_reversal_policy: Mapped[str] = mapped_column(
+        String(32),
+        nullable=False,
+        default="no_reversal_cumulative",
+        server_default=text("'no_reversal_cumulative'"),
+    )
+    non_monetary_fx_oci_enabled: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default=text("false")
+    )
+    spot_rate_max_age_hours: Mapped[int | None] = mapped_column(
+        Integer, nullable=True, default=72, server_default=text("72")
+    )
+    closing_rate_max_age_hours: Mapped[int | None] = mapped_column(
+        Integer, nullable=True, default=24, server_default=text("24")
+    )
+    preferred_rate_source: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    allow_inverse_rates: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=True, server_default=text("true")
+    )
+    allow_cross_currency_gl_posting: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=True, server_default=text("true")
+    )
+    rounding_policy: Mapped[str] = mapped_column(
+        String(24),
+        nullable=False,
+        default="ROUND_HALF_UP",
+        server_default=text("'ROUND_HALF_UP'"),
+    )
+    max_rounding_residual_abs: Mapped[Decimal | None] = mapped_column(
+        Numeric(18, 4), nullable=True
+    )
+    require_revaluation_before_close: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default=text("false")
+    )
+    auto_post_requires_approval: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=True, server_default=text("true")
+    )
+    income_expense_translation_method: Mapped[str] = mapped_column(
+        String(24),
+        nullable=False,
+        default="transaction_date",
+        server_default=text("'transaction_date'"),
+    )
+    hyperinflation_flag: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default=text("false")
+    )
+    default_unrealized_fx_gl_account_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), nullable=True
+    )
+    default_realized_fx_gl_account_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), nullable=True
+    )
+    default_oci_translation_gl_account_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), nullable=True
+    )
+    default_oci_non_monetary_gl_account_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), nullable=True
+    )
+    default_rounding_gl_account_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), nullable=True
+    )
+    updated_by_membership_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), nullable=True
+    )
+
+
+class JournalEntry(UUIDPrimaryKeyMixin, TimestampMixin, Base):
+    """Balanced functional-currency double-entry journal header with immutable approval governance."""
+
+    __tablename__ = "journal_entries"
+    __table_args__ = (
+        UniqueConstraint("firm_id", "id", name="uq_je_firm_id"),
+        UniqueConstraint("firm_id", "idempotency_key", name="uq_je_firm_idempotency_key"),
+        UniqueConstraint("firm_id", "client_id", "journal_ref", name="uq_je_firm_client_ref"),
+        ForeignKeyConstraint(["firm_id"], ["firms.id"], ondelete="RESTRICT", name="fk_je_firm"),
+        ForeignKeyConstraint(
+            ["firm_id", "client_id"],
+            ["clients.firm_id", "clients.id"],
+            ondelete="RESTRICT",
+            name="fk_je_client",
+        ),
+        ForeignKeyConstraint(
+            ["firm_id", "period_id"],
+            ["accounting_periods.firm_id", "accounting_periods.id"],
+            ondelete="RESTRICT",
+            name="fk_je_period",
+        ),
+        ForeignKeyConstraint(
+            ["firm_id", "reverses_journal_entry_id"],
+            ["journal_entries.firm_id", "journal_entries.id"],
+            ondelete="RESTRICT",
+            name="fk_je_reverses",
+        ),
+        ForeignKeyConstraint(
+            ["firm_id", "supersedes_journal_entry_id"],
+            ["journal_entries.firm_id", "journal_entries.id"],
+            ondelete="RESTRICT",
+            name="fk_je_supersedes",
+        ),
+        ForeignKeyConstraint(
+            ["firm_id", "created_by_membership_id"],
+            ["firm_memberships.firm_id", "firm_memberships.id"],
+            ondelete="RESTRICT",
+            name="fk_je_creator",
+        ),
+        ForeignKeyConstraint(
+            ["firm_id", "approved_by_membership_id"],
+            ["firm_memberships.firm_id", "firm_memberships.id"],
+            ondelete="RESTRICT",
+            name="fk_je_approver",
+        ),
+        CheckConstraint(
+            "entry_kind IN ('standard', 'initial_recognition', 'revaluation', 'revaluation_reversal', 'settlement', 'realized_fx', 'correction', 'opening_balance')",
+            name="entry_kind_valid",
+        ),
+        CheckConstraint(
+            "status IN ('draft', 'pending_approval', 'posted', 'reversed', 'superseded')",
+            name="status_valid",
+        ),
+        CheckConstraint("functional_currency ~ '^[A-Z]{3}$'", name="functional_currency_iso"),
+        CheckConstraint(
+            "total_functional_debit >= 0 AND total_functional_credit >= 0",
+            name="totals_non_negative",
+        ),
+        CheckConstraint("char_length(trim(description)) > 0", name="description_present"),
+        CheckConstraint(
+            "NOT requires_approval OR approved_by_membership_id IS NULL OR approved_by_membership_id <> created_by_membership_id",
+            name="separation_of_duties",
+        ),
+        CheckConstraint(
+            "NOT requires_approval OR status NOT IN ('posted', 'reversed') OR approved_by_membership_id IS NOT NULL",
+            name="posted_requires_approval",
+        ),
+        CheckConstraint(
+            "status NOT IN ('posted', 'reversed') OR is_legacy_single_sided = true OR (total_functional_debit = total_functional_credit AND total_functional_debit > 0)",
+            name="balanced_posted",
+        ),
+        Index("ix_je_firm_client_period_date", "firm_id", "client_id", "period_id", "entry_date"),
+        Index("ix_je_firm_status_kind", "firm_id", "status", "entry_kind"),
+    )
+
+    firm_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
+    client_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
+    period_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
+    journal_ref: Mapped[str] = mapped_column(String(120), nullable=False)
+    idempotency_key: Mapped[str] = mapped_column(String(160), nullable=False)
+    entry_kind: Mapped[str] = mapped_column(String(32), nullable=False)
+    entry_date: Mapped[date] = mapped_column(Date, nullable=False)
+    description: Mapped[str] = mapped_column(Text, nullable=False)
+    functional_currency: Mapped[str] = mapped_column(String(3), nullable=False)
+    total_functional_debit: Mapped[Decimal] = mapped_column(
+        Numeric(18, 4), nullable=False, default=Decimal("0.0000"), server_default=text("0.0000")
+    )
+    total_functional_credit: Mapped[Decimal] = mapped_column(
+        Numeric(18, 4), nullable=False, default=Decimal("0.0000"), server_default=text("0.0000")
+    )
+    status: Mapped[str] = mapped_column(
+        String(32), nullable=False, default="draft", server_default=text("'draft'")
+    )
+    requires_approval: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=True, server_default=text("true")
+    )
+    is_legacy_single_sided: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default=text("false")
+    )
+    source_object_type: Mapped[str | None] = mapped_column(String(40), nullable=True)
+    source_object_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
+    reverses_journal_entry_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), nullable=True
+    )
+    supersedes_journal_entry_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), nullable=True
+    )
+    created_by_membership_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
+    approved_by_membership_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), nullable=True
+    )
+    approval_rationale: Mapped[str | None] = mapped_column(Text, nullable=True)
+    posted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
 class LedgerEntry(UUIDPrimaryKeyMixin, CreatedAtMixin, Base):
-    """General ledger posting line with explicit reversal tracking."""
+    """General ledger posting line with explicit reversal tracking and functional-currency FX provenance."""
 
     __tablename__ = "ledger_entries"
     __table_args__ = (
@@ -380,6 +699,30 @@ class LedgerEntry(UUIDPrimaryKeyMixin, CreatedAtMixin, Base):
             ondelete="RESTRICT",
             name="fk_le_approved_by",
         ),
+        ForeignKeyConstraint(
+            ["firm_id", "journal_entry_id"],
+            ["journal_entries.firm_id", "journal_entries.id"],
+            ondelete="RESTRICT",
+            name="fk_le_journal_entry",
+        ),
+        ForeignKeyConstraint(
+            ["firm_id", "fx_rate_id"],
+            ["fx_rates.firm_id", "fx_rates.id"],
+            ondelete="RESTRICT",
+            name="fk_le_fx_rate",
+        ),
+        ForeignKeyConstraint(
+            ["firm_id", "historical_fx_rate_id"],
+            ["fx_rates.firm_id", "fx_rates.id"],
+            ondelete="RESTRICT",
+            name="fk_le_historical_fx_rate",
+        ),
+        ForeignKeyConstraint(
+            ["firm_id", "fx_snapshot_id"],
+            ["fx_translation_snapshots.firm_id", "fx_translation_snapshots.id"],
+            ondelete="RESTRICT",
+            name="fk_le_fx_snapshot",
+        ),
         CheckConstraint("debit_amount >= 0", name="debit_non_negative"),
         CheckConstraint("credit_amount >= 0", name="credit_non_negative"),
         CheckConstraint(
@@ -391,6 +734,46 @@ class LedgerEntry(UUIDPrimaryKeyMixin, CreatedAtMixin, Base):
             "status IN ('draft', 'posted', 'reversed')",
             name="status_valid",
         ),
+        CheckConstraint(
+            "transaction_currency IS NULL OR transaction_currency ~ '^[A-Z]{3}$'",
+            name="tx_currency_iso",
+        ),
+        CheckConstraint(
+            "functional_currency IS NULL OR functional_currency ~ '^[A-Z]{3}$'",
+            name="func_currency_iso",
+        ),
+        CheckConstraint(
+            "(transaction_debit_amount IS NULL OR transaction_debit_amount >= 0) AND (transaction_credit_amount IS NULL OR transaction_credit_amount >= 0)",
+            name="tx_amounts_non_negative",
+        ),
+        CheckConstraint(
+            "(functional_debit_amount IS NULL OR functional_debit_amount >= 0) AND (functional_credit_amount IS NULL OR functional_credit_amount >= 0)",
+            name="func_amounts_non_negative",
+        ),
+        CheckConstraint(
+            "functional_debit_amount IS NULL OR functional_credit_amount IS NULL OR "
+            "((functional_debit_amount > 0 AND functional_credit_amount = 0) OR "
+            "(functional_credit_amount > 0 AND functional_debit_amount = 0))",
+            name="func_single_sided",
+        ),
+        CheckConstraint("applied_rate IS NULL OR applied_rate > 0", name="applied_rate_positive"),
+        CheckConstraint(
+            "historical_applied_rate IS NULL OR historical_applied_rate > 0",
+            name="hist_rate_positive",
+        ),
+        CheckConstraint(
+            "conversion_direction IS NULL OR conversion_direction IN ('direct', 'inverse', 'identity')",
+            name="conversion_direction_valid",
+        ),
+        CheckConstraint(
+            "rate_type IS NULL OR rate_type IN ('spot', 'closing', 'average', 'fixed_contract')",
+            name="rate_type_valid",
+        ),
+        CheckConstraint(
+            "oci_or_pnl IS NULL OR oci_or_pnl IN ('pnl', 'oci', 'equity', 'none')",
+            name="oci_or_pnl_valid",
+        ),
+        CheckConstraint("line_number IS NULL OR line_number >= 1", name="line_number_positive"),
         Index(
             "ix_le_firm_period_gl",
             "firm_id",
@@ -398,6 +781,15 @@ class LedgerEntry(UUIDPrimaryKeyMixin, CreatedAtMixin, Base):
             "gl_account_id",
             "entry_date",
         ),
+        Index(
+            "uq_le_journal_line",
+            "firm_id",
+            "journal_entry_id",
+            "line_number",
+            unique=True,
+            postgresql_where=text("journal_entry_id IS NOT NULL AND line_number IS NOT NULL"),
+        ),
+        Index("ix_le_firm_journal", "firm_id", "journal_entry_id"),
     )
 
     firm_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
@@ -422,4 +814,30 @@ class LedgerEntry(UUIDPrimaryKeyMixin, CreatedAtMixin, Base):
     )
     approved_by_membership_id: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True), nullable=True
+    )
+    journal_entry_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
+    line_number: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    transaction_currency: Mapped[str | None] = mapped_column(String(3), nullable=True)
+    transaction_debit_amount: Mapped[Decimal | None] = mapped_column(Numeric(18, 4), nullable=True)
+    transaction_credit_amount: Mapped[Decimal | None] = mapped_column(Numeric(18, 4), nullable=True)
+    functional_currency: Mapped[str | None] = mapped_column(String(3), nullable=True)
+    functional_debit_amount: Mapped[Decimal | None] = mapped_column(Numeric(18, 4), nullable=True)
+    functional_credit_amount: Mapped[Decimal | None] = mapped_column(Numeric(18, 4), nullable=True)
+    fx_rate_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
+    applied_rate: Mapped[Decimal | None] = mapped_column(Numeric(24, 12), nullable=True)
+    conversion_direction: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    rate_source: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    rate_type: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    rate_effective_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    historical_fx_rate_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
+    historical_applied_rate: Mapped[Decimal | None] = mapped_column(Numeric(24, 12), nullable=True)
+    fx_snapshot_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
+    oci_or_pnl: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    is_monetary_line: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
+    settlement_group_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
+    is_legacy_single_sided: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default=text("false")
+    )
+    is_rounding_plug: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default=text("false")
     )

@@ -6,6 +6,7 @@ import csv
 import hashlib
 import io
 import json
+import os
 import re
 import shutil
 import subprocess
@@ -515,92 +516,57 @@ class TesseractOcrProvider:
 
         with tempfile.TemporaryDirectory(prefix="cv_ocr_") as tmpdir:
             tmp = Path(tmpdir)
+            os.chmod(tmp, 0o700)
             image_paths: list[Path] = []
-
-            if mime_type == "application/pdf":
-                pdf_path = tmp / "input.pdf"
-                pdf_path.write_bytes(content)
-                if not self._pdftoppm or not Path(self._pdftoppm).exists():
-                    warnings.append("pdftoppm binary not installed; cannot rasterize PDF pages for optical OCR")
+            try:
+                if mime_type == "application/pdf":
+                    if not self._pdftoppm or not Path(self._pdftoppm).exists():
+                        warnings.append("pdftoppm binary not installed; cannot rasterize PDF pages for optical OCR")
+                    else:
+                        try:
+                            subprocess.run(
+                                [
+                                    self._pdftoppm,
+                                    "-png",
+                                    "-r",
+                                    str(self._dpi),
+                                    "-l",
+                                    str(max_pages),
+                                    "-",
+                                    str(tmp / "page"),
+                                ],
+                                input=content,
+                                capture_output=True,
+                                timeout=self._timeout_seconds,
+                                check=True,
+                            )
+                            image_paths = sorted(tmp.glob("page-*.png"))
+                        except (subprocess.SubprocessError, OSError) as exc:
+                            warnings.append(f"PDF rasterization failed ({type(exc).__name__})")
+                elif mime_type in ("image/png", "image/jpeg", "image/tiff"):
+                    ext = ".tiff" if mime_type == "image/tiff" else (".png" if mime_type == "image/png" else ".jpg")
+                    img_path = tmp / f"input{ext}"
+                    img_path.write_bytes(content)
+                    os.chmod(img_path, 0o600)
+                    image_paths = [img_path]
                 else:
-                    try:
-                        subprocess.run(
-                            [
-                                self._pdftoppm,
-                                "-png",
-                                "-r",
-                                str(self._dpi),
-                                "-l",
-                                str(max_pages),
-                                str(pdf_path),
-                                str(tmp / "page"),
-                            ],
-                            capture_output=True,
-                            text=True,
-                            timeout=self._timeout_seconds,
-                            check=True,
-                        )
-                        image_paths = sorted(tmp.glob("page-*.png"))
-                    except (subprocess.SubprocessError, OSError) as exc:
-                        warnings.append(f"PDF rasterization failed ({type(exc).__name__})")
-            elif mime_type in ("image/png", "image/jpeg", "image/tiff"):
-                ext = ".tiff" if mime_type == "image/tiff" else (".png" if mime_type == "image/png" else ".jpg")
-                img_path = tmp / f"input{ext}"
-                img_path.write_bytes(content)
-                image_paths = [img_path]
-            else:
-                raise ValidationError(f"Unsupported MIME type for Tesseract OCR: '{mime_type}'")
+                    raise ValidationError(f"Unsupported MIME type for Tesseract OCR: '{mime_type}'")
 
-            if not image_paths:
-                pages.append(
-                    OcrPage(
-                        page_number=1,
-                        raw_text="",
-                        blocks=[],
-                        tables=[],
-                        average_confidence=Decimal("0.0000"),
-                    )
-                )
-            elif not self._tesseract or not Path(self._tesseract).exists():
-                warnings.append(
-                    f"Tesseract binary is not installed; {len(image_paths)} page(s) preserved with 0.0000 confidence without fabricated text"
-                )
-                for idx, _ in enumerate(image_paths, start=1):
+                if not image_paths:
                     pages.append(
                         OcrPage(
-                            page_number=idx,
+                            page_number=1,
                             raw_text="",
                             blocks=[],
                             tables=[],
                             average_confidence=Decimal("0.0000"),
                         )
                     )
-            else:
-                for idx, raw_img in enumerate(image_paths, start=1):
-                    pre_img = _preprocess_image_for_ocr(raw_img)
-                    try:
-                        proc = subprocess.run(
-                            [
-                                self._tesseract,
-                                str(pre_img),
-                                "stdout",
-                                "-l",
-                                self._language,
-                                "--psm",
-                                "6",
-                                "tsv",
-                            ],
-                            capture_output=True,
-                            text=True,
-                            timeout=self._timeout_seconds,
-                            check=True,
-                        )
-                        parsed_page = parse_tesseract_tsv(proc.stdout, page_number=idx)
-                        if not parsed_page.raw_text.strip():
-                            warnings.append(f"Tesseract extracted no readable text on page {idx}")
-                        pages.append(parsed_page)
-                    except (subprocess.TimeoutExpired, subprocess.CalledProcessError, OSError) as exc:
-                        warnings.append(f"Tesseract OCR failed on page {idx} ({type(exc).__name__})")
+                elif not self._tesseract or not Path(self._tesseract).exists():
+                    warnings.append(
+                        f"Tesseract binary is not installed; {len(image_paths)} page(s) preserved with 0.0000 confidence without fabricated text"
+                    )
+                    for idx, _ in enumerate(image_paths, start=1):
                         pages.append(
                             OcrPage(
                                 page_number=idx,
@@ -610,6 +576,67 @@ class TesseractOcrProvider:
                                 average_confidence=Decimal("0.0000"),
                             )
                         )
+                else:
+                    deadline = start + self._timeout_seconds
+                    for idx, raw_img in enumerate(image_paths, start=1):
+                        remaining = deadline - time.perf_counter()
+                        if remaining <= 0:
+                            warnings.append(f"Tesseract OCR document deadline exceeded before page {idx}")
+                            pages.append(
+                                OcrPage(
+                                    page_number=idx,
+                                    raw_text="",
+                                    blocks=[],
+                                    tables=[],
+                                    average_confidence=Decimal("0.0000"),
+                                )
+                            )
+                            continue
+                        pre_img = _preprocess_image_for_ocr(raw_img)
+                        try:
+                            proc = subprocess.run(
+                                [
+                                    self._tesseract,
+                                    str(pre_img),
+                                    "stdout",
+                                    "-l",
+                                    self._language,
+                                    "--psm",
+                                    "6",
+                                    "tsv",
+                                ],
+                                capture_output=True,
+                                text=True,
+                                timeout=remaining,
+                                check=True,
+                            )
+                            parsed_page = parse_tesseract_tsv(proc.stdout, page_number=idx)
+                            if not parsed_page.raw_text.strip():
+                                warnings.append(f"Tesseract extracted no readable text on page {idx}")
+                            pages.append(parsed_page)
+                        except (subprocess.TimeoutExpired, subprocess.CalledProcessError, OSError) as exc:
+                            warnings.append(f"Tesseract OCR failed on page {idx} ({type(exc).__name__})")
+                            pages.append(
+                                OcrPage(
+                                    page_number=idx,
+                                    raw_text="",
+                                    blocks=[],
+                                    tables=[],
+                                    average_confidence=Decimal("0.0000"),
+                                )
+                            )
+            finally:
+                for artifact in tmp.iterdir():
+                    if artifact.is_file():
+                        try:
+                            sz = artifact.stat().st_size
+                            if sz > 0:
+                                with artifact.open("r+b") as h:
+                                    h.write(b"\x00" * sz)
+                                    h.flush()
+                        except OSError:
+                            pass
+                        artifact.unlink(missing_ok=True)
 
         combined_text = "\n\n".join(p.raw_text for p in pages if p.raw_text).strip()
         avg_conf = (

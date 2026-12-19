@@ -7,7 +7,9 @@ from datetime import datetime
 from decimal import Decimal
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+
+from app.core.currencies import currency_minor_units, validate_currency_code
 
 ExceptionClassification = Literal["system_anomaly", "confirmed_error", "false_positive"]
 ExceptionSeverity = Literal["low", "medium", "high", "critical"]
@@ -40,6 +42,17 @@ class ExceptionCreateRequest(BaseModel):
     materiality: ExceptionMateriality = "standard"
     impact_amount: Decimal = Field(ge=Decimal("0"), max_digits=18, decimal_places=4)
     currency: str = Field(pattern=r"^[A-Z]{3}$")
+
+    @field_validator("currency")
+    @classmethod
+    def _validate_currency(cls, value: str) -> str:
+        return validate_currency_code(value).code
+
+    @model_validator(mode="after")
+    def _validate_zero_minor_unit(self) -> ExceptionCreateRequest:
+        if currency_minor_units(self.currency) == 0 and (abs(self.impact_amount) % Decimal("1")) != Decimal("0"):
+            raise ValueError(f"Currency '{self.currency}' does not permit fractional minor units")
+        return self
 
 
 class ExceptionUpdateRequest(BaseModel):

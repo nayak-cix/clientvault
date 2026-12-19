@@ -10,6 +10,7 @@ from app.api.dependencies import (
     get_document_ingestion_service,
     get_document_service,
     get_pagination_params,
+    require_any_permission,
     require_permission,
 )
 from app.schemas.ai import DocumentCategory, DocumentIngestResponse
@@ -139,3 +140,17 @@ def attach_evidence(
     service: DocumentService = Depends(get_document_service),
 ) -> ApiEnvelope[EvidenceLinkResponse]:
     return ApiEnvelope(data=service.attach_evidence(ctx, payload))
+
+
+@router.delete(
+    "/{document_id}",
+    response_model=ApiEnvelope[dict[str, str | bool]],
+    status_code=status.HTTP_200_OK,
+    summary="Soft-delete an unprotected document and synchronize its RAG index removal",
+)
+def delete_document(
+    document_id: uuid.UUID,
+    ctx: AuthContext = Depends(require_any_permission("documents:upload", "retention:manage")),
+    service: DocumentService = Depends(get_document_service),
+) -> ApiEnvelope[dict[str, str | bool]]:
+    return ApiEnvelope(data=service.soft_delete_document(ctx, document_id=document_id))

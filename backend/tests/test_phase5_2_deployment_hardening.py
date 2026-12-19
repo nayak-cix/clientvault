@@ -117,6 +117,7 @@ def test_static_deployment_artifacts_dockerfiles_compose_scripts_and_secrets():
     # 1. No :latest tags, non-root execution, SIGTERM, HEALTHCHECK, no pytest in prod image
     assert ":latest" not in backend_df and ":latest" not in frontend_df and ":latest" not in compose_yml
     assert "USER 10001:10001" in backend_df and "USER 10001:10001" in frontend_df
+    assert "COPY lib ./lib" in frontend_df and "COPY app ./app" in frontend_df and "COPY components ./components" in frontend_df
     assert "STOPSIGNAL SIGTERM" in backend_df and "STOPSIGNAL SIGTERM" in frontend_df
     assert "HEALTHCHECK" in backend_df and "HEALTHCHECK" in frontend_df
     assert "tesseract-ocr" in backend_df and "poppler-utils" in backend_df
@@ -247,14 +248,24 @@ def test_live_backup_restore_scripts_mfa_key_persistence_and_rls(
         )
         assert r_conf.status_code == 200
 
-    storage = LocalFilesystemStorageAdapter(src_evidence)
+    bkp_key = base64.urlsafe_b64encode(b"phase52-backup-enc-key-32bytes!!").decode("ascii")
+    doc_key = base64.urlsafe_b64encode(b"phase52-doc-enc-key-32bytes!!!!!").decode("ascii")
+    storage = LocalFilesystemStorageAdapter(
+        src_evidence,
+        key_material=doc_key,
+        key_id=key_id,
+    )
     ev_key = storage.allocate_key(firm_id=seeded_tenants.firm_a_id, client_id=seeded_tenants.client_a_id)
     staging = storage.create_staging_file()
-    staging.write_bytes(b"ClientVault Disaster Recovery Evidence Artifact 2026")
-    committed_file = storage.commit_staging_file(staging, ev_key)
+    plain_evidence = b"ClientVault Disaster Recovery Evidence Artifact 2026"
+    storage.write_encrypted_staging(staging, plain_evidence)
+    assert plain_evidence not in staging.read_bytes()
+    ev_aad = f"firm={seeded_tenants.firm_a_id}:client={seeded_tenants.client_a_id}"
+    committed_file = storage.commit_staging_file(staging, ev_key, associated_data=ev_aad)
+    assert plain_evidence not in committed_file.read_bytes()
     orig_sha = compute_file_sha256(committed_file)
 
-    # Run real deploy/scripts/backup.sh in native mode
+    # Run real deploy/scripts/backup.sh in native mode with mandatory AES-256-GCM encryption
     backup_proc = subprocess.run(
         [
             str(REPO_ROOT / "deploy/scripts/backup.sh"),
@@ -275,20 +286,66 @@ def test_live_backup_restore_scripts_mfa_key_persistence_and_rls(
             "--evidence-dir",
             str(src_evidence),
         ],
-        env={**os.environ, "CLIENTVAULT_ENCRYPTION_KEY_ID": key_id},
+        env={
+            **os.environ,
+            "CLIENTVAULT_ENCRYPTION_KEY_ID": key_id,
+            "CLIENTVAULT_BACKUP_ENCRYPTION_KEY": bkp_key,
+        },
         capture_output=True,
         text=True,
         check=False,
     )
     assert backup_proc.returncode == 0, backup_proc.stderr + backup_proc.stdout
 
-    dumps = list(backup_dir.glob("*/*.dump"))
-    tars = list(backup_dir.glob("*/*.tar.gz"))
+    dumps = list(backup_dir.glob("*/*.dump.enc"))
+    tars = list(backup_dir.glob("*/*.tar.gz.enc"))
     manifests = list(backup_dir.glob("*/manifest_*.json"))
     assert len(dumps) == 1 and len(tars) == 1 and len(manifests) == 1
+    assert not list(backup_dir.glob("*/*.dump"))
+    assert not list(backup_dir.glob("*/*.tar.gz"))
+    dump_bytes = dumps[0].read_bytes()
+    tar_bytes = tars[0].read_bytes()
+    assert dump_bytes.startswith(b"CVBKP1\x00\x01")
+    assert tar_bytes.startswith(b"CVBKP1\x00\x01")
+    assert b"PGDMP" not in dump_bytes
+    assert not tar_bytes.startswith(b"\x1f\x8b")
     manifest_text = manifests[0].read_text(encoding="utf-8")
     assert key_id in manifest_text
     assert mfa_key not in manifest_text
+    assert bkp_key not in manifest_text
+    assert "AES-256-GCM" in manifest_text
+
+    # Wrong backup decryption key must fail closed
+    wrong_key = base64.urlsafe_b64encode(b"wrong-backup-key-32bytes!!!!!!!!").decode("ascii")
+    bad_restore = subprocess.run(
+        [
+            str(REPO_ROOT / "deploy/scripts/restore.sh"),
+            "--mode",
+            "native",
+            "--dump",
+            str(dumps[0]),
+            "--evidence",
+            str(tars[0]),
+            "--pg-host",
+            "127.0.0.1",
+            "--pg-port",
+            str(pg_cluster.port),
+            "--pg-user",
+            "postgres",
+            "--target-db",
+            pg_cluster.restore_db_name,
+            "--migrator-user",
+            "clientvault_migrator",
+            "--evidence-dir",
+            str(dst_evidence),
+            "--confirm-overwrite",
+        ],
+        env={**os.environ, "CLIENTVAULT_BACKUP_ENCRYPTION_KEY": wrong_key},
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert bad_restore.returncode != 0
 
     # Run real deploy/scripts/restore.sh into isolated restore DB + isolated evidence dir
     restore_proc = subprocess.run(
@@ -314,6 +371,7 @@ def test_live_backup_restore_scripts_mfa_key_persistence_and_rls(
             str(dst_evidence),
             "--confirm-overwrite",
         ],
+        env={**os.environ, "CLIENTVAULT_BACKUP_ENCRYPTION_KEY": bkp_key},
         capture_output=True,
         text=True,
         check=False,
@@ -343,10 +401,16 @@ def test_live_backup_restore_scripts_mfa_key_persistence_and_rls(
     finally:
         restored_engine.dispose()
 
-    # Verify restored evidence file integrity
-    restored_file = LocalFilesystemStorageAdapter(dst_evidence).resolve_path(ev_key)
+    # Verify restored evidence file integrity and AES-256-GCM decryption
+    dst_storage = LocalFilesystemStorageAdapter(
+        dst_evidence,
+        key_material=doc_key,
+        key_id=key_id,
+    )
+    restored_file = dst_storage.resolve_path(ev_key)
     assert restored_file.exists()
     assert compute_file_sha256(restored_file) == orig_sha
+    assert dst_storage.read_bytes(ev_key, max_bytes=1024, associated_data=ev_aad) == plain_evidence
 
 
 def test_clamd_protocol_eight_scenarios_and_fail_closed_daemon_mode(tmp_path: Path):

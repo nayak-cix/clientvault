@@ -1,12 +1,31 @@
 .pricingPage {
-  background: var(--cv-ivory);
+  background: var(--cv-canvas);
   color: var(--cv-ink);
 }
 
+/* ==========================================================================
+   BAND 01 — COMMERCIAL HERO & 3-TIER COMPARISON MATRIX
+   ========================================================================== */
 .heroBand {
-  background: var(--cv-ivory);
-  padding: 72px 0 84px;
+  position: relative;
+  overflow: hidden;
+  background: var(--cv-canvas);
+  padding: 68px 0 84px;
   border-bottom: 1px solid var(--cv-border);
+}
+
+.heroGlow {
+  position: absolute;
+  inset: 0;
+  background:
+    radial-gradient(50% 60% at 80% 10%, rgba(37, 179, 169, 0.09) 0%, rgba(37, 179, 169, 0) 70%),
+    radial-gradient(45% 55% at 18% 15%, rgba(40, 89, 197, 0.06) 0%, rgba(40, 89, 197, 0) 70%);
+  pointer-events: none;
+}
+
+.heroInner {
+  position: relative;
+  z-index: 1;
 }
 
 .heroHeader {
@@ -14,20 +33,21 @@
   grid-template-columns: minmax(0, 1.1fr) minmax(0, 0.9fr);
   gap: 48px;
   align-items: end;
-  margin-bottom: 48px;
+  margin-bottom: 40px;
 }
 
 .heroHeader h1 {
   margin: 0;
-  font-size: clamp(36px, 4.6vw, 56px);
+  font-size: clamp(38px, 4.6vw, 56px);
   font-weight: 600;
-  line-height: 1.06;
-  letter-spacing: -0.035em;
+  line-height: 1.05;
+  letter-spacing: -0.036em;
   color: var(--cv-navy);
 }
 
 .heroHeader h1 span {
-  color: var(--cv-teal);
+  display: block;
+  color: var(--cv-ink-editorial-muted);
 }
 
 .heroHeader p {
@@ -37,17 +57,52 @@
   color: var(--cv-ink-secondary);
 }
 
-/* Architectural 3-Column Hairline Matrix */
+.cadenceBar {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+  margin-bottom: 32px;
+}
+
+.cadenceStep {
+  background: var(--cv-white);
+  border: 1px solid var(--cv-border);
+  border-radius: var(--cv-radius-md);
+  padding: 14px 18px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.cadenceStep span {
+  font-family: var(--cv-font-mono);
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--cv-teal);
+  background: var(--cv-teal-ice);
+  padding: 4px 8px;
+  border-radius: 5px;
+}
+
+.cadenceStep strong {
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--cv-navy);
+}
+
+/* Architectural 3-Column Comparison Grid */
 .tierMatrix {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  border-top: 1px solid var(--cv-border-strong);
-  border-bottom: 1px solid var(--cv-border-strong);
+  border: 1px solid var(--cv-border-strong);
+  border-radius: var(--cv-radius-xl);
+  overflow: hidden;
   background: var(--cv-white);
+  box-shadow: var(--cv-shadow-sm);
 }
 
 .tierCol {
-  padding: 32px 28px;
+  padding: 34px 30px;
   border-right: 1px solid var(--cv-border);
   border-top: 3px solid transparent;
   display: flex;
@@ -62,7 +117,7 @@
 
 .tierColFeatured {
   border-top-color: var(--cv-teal);
-  background: var(--cv-ivory-soft);
+  background: linear-gradient(180deg, rgba(213, 244, 241, 0.25) 0%, rgba(255, 255, 255, 1) 42%);
 }
 
 .tierMeta {
@@ -82,7 +137,7 @@
 
 .tierTop h2 {
   margin: 0 0 4px;
-  font-size: 21px;
+  font-size: 22px;
   font-weight: 600;
   letter-spacing: -0.02em;
   color: var(--cv-navy);
@@ -155,9 +210,84 @@
   background: var(--cv-teal);
 }
 
-/* Section 02: Scope Drivers & FAQs */
+/* ==========================================================================
+   BAND 02 — STRUCTURED FEATURE COMPARISON TABLE
+   ========================================================================== */
+.compareBand {
+  background: var(--cv-white);
+  padding: 80px 0;
+  border-bottom: 1px solid var(--cv-border);
+}
+
+.compareHead {
+  max-width: 680px;
+  margin-bottom: 32px;
+}
+
+.compareHead h2 {
+  margin: 0 0 8px;
+  font-size: clamp(26px, 3vw, 34px);
+  font-weight: 600;
+  letter-spacing: -0.03em;
+  color: var(--cv-navy);
+}
+
+.compareHead p {
+  margin: 0;
+  font-size: 15px;
+  line-height: 1.6;
+  color: var(--cv-ink-secondary);
+}
+
+.tableScroll {
+  overflow-x: auto;
+  border: 1px solid var(--cv-border-strong);
+  border-radius: var(--cv-radius-lg);
+}
+
+.compareTable {
+  width: 100%;
+  border-collapse: collapse;
+  min-width: 680px;
+  text-align: left;
+}
+
+.compareTable th {
+  padding: 16px 20px;
+  background: var(--cv-canvas);
+  border-bottom: 1px solid var(--cv-border-strong);
+  font-family: var(--cv-font-mono);
+  font-size: 11.5px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--cv-navy);
+}
+
+.compareTable td {
+  padding: 16px 20px;
+  border-bottom: 1px solid var(--cv-border);
+  font-size: 13.5px;
+  line-height: 1.5;
+  color: var(--cv-ink-secondary);
+  vertical-align: top;
+}
+
+.compareTable tr:last-child td {
+  border-bottom: 0;
+}
+
+.compareTable td:first-child {
+  font-weight: 600;
+  color: var(--cv-navy);
+  width: 24%;
+}
+
+/* ==========================================================================
+   BAND 03 — SCOPE DRIVERS & COMMERCIAL FAQ
+   ========================================================================== */
 .scopeBand {
-  background: var(--cv-stone);
+  background: var(--cv-ivory);
   padding: 84px 0;
 }
 
@@ -238,6 +368,7 @@
     gap: 28px;
   }
 
+  .cadenceBar,
   .tierMatrix {
     grid-template-columns: 1fr;
   }
@@ -254,6 +385,7 @@
 
 @media (max-width: 640px) {
   .heroBand,
+  .compareBand,
   .scopeBand {
     padding: 52px 0;
   }

@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session
 
 from app.core.exceptions import ValidationError
 from app.db.models.operations import ReconciliationMatch, ReconciliationRun
+from app.db.models.rag import ClientAccessGrant
 from app.repositories.base import TenantScopedRepository
 
 _RECON_SORT_COLUMNS = {
@@ -88,6 +89,8 @@ class ReconciliationRepository(TenantScopedRepository[ReconciliationRun]):
         run_status: str | None = None,
         sort_by: str = "created_at",
         sort_order: str = "desc",
+        enforce_client_grants: bool = False,
+        actor_membership_id: uuid.UUID | None = None,
     ) -> tuple[list[ReconciliationRun], int]:
         if sort_by not in _RECON_SORT_COLUMNS:
             raise ValidationError(f"Unsupported sort_by field '{sort_by}'")
@@ -101,6 +104,18 @@ class ReconciliationRepository(TenantScopedRepository[ReconciliationRun]):
             base = base.where(ReconciliationRun.period_id == period_id)
         if run_status is not None:
             base = base.where(ReconciliationRun.run_status == run_status)
+        if enforce_client_grants:
+            if actor_membership_id is None:
+                return [], 0
+            base = base.where(
+                select(ClientAccessGrant.id)
+                .where(
+                    ClientAccessGrant.firm_id == self.firm_id,
+                    ClientAccessGrant.membership_id == actor_membership_id,
+                    ClientAccessGrant.client_id == ReconciliationRun.client_id,
+                )
+                .exists()
+            )
 
         total = int(
             self.session.execute(

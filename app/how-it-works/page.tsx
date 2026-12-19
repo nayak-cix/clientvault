@@ -39,16 +39,22 @@ const timelineStages = [
 export default function HowItWorks() {
   return (
     <div className={styles.page}>
-      {/* SECTION 01 — EDITORIAL LANDING + CONTINUOUS HORIZONTAL TIMELINE */}
+      {/* SECTION 01 — EDITORIAL PIPELINE HERO + CONTINUOUS HORIZONTAL TIMELINE */}
       <section className={styles.hero}>
-        <div className="page-width">
+        <div className={styles.heroAtmosphere} aria-hidden="true" />
+        <div className={`page-width ${styles.heroInnerWrap}`}>
           <div className={styles.heroHeaderRow}>
             <div className={styles.heroInner}>
+              <div className="cv-eyebrow">
+                <span className="cv-eyebrow-dot" />
+                <span>Operational Workflow</span>
+              </div>
               <h1 className={styles.heroTitle}>
-                From scattered records to an <span>auditable close.</span>
+                From scattered records to an
+                <span>auditable close.</span>
               </h1>
               <p className={styles.heroLead}>
-                ClientVault connects source intake, cross-system reconciliation, exception investigation, and human-controlled approval into one continuous workflow.
+                ClientVault connects source intake, cross-system reconciliation, exception investigation, and human-controlled approval into one sequential close pipeline.
               </p>
             </div>
             <div className={styles.heroActions}>

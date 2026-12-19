@@ -3,11 +3,14 @@
 from __future__ import annotations
 
 import uuid
+from datetime import datetime, timezone
 
+from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
 from app.core.config import AppSettings
-from app.core.exceptions import ConflictError, NotFoundError, ValidationError
+from app.core.exceptions import ConflictError, NotFoundError, PolicyViolationError, ValidationError
+from app.db.models.ai import ExtractionRun
 from app.db.session import tenant_session
 from app.repositories.clients import ClientRepository
 from app.repositories.documents import DocumentRepository
@@ -18,6 +21,7 @@ from app.repositories.idempotency import (
     validate_idempotency_key,
 )
 from app.repositories.periods import PeriodRepository
+from app.repositories.rag import RagDocumentRepository
 from app.repositories.reconciliations import ReconciliationRepository
 from app.repositories.transactions import TransactionRepository
 from app.schemas.documents import (
@@ -27,6 +31,7 @@ from app.schemas.documents import (
     EvidenceLinkResponse,
 )
 from app.security.audit import AuditService
+from app.services._fx_governance import assert_client_abac, should_enforce_client_abac
 from app.services.auth_service import AuthContext
 from app.services.authorization_service import AuthorizationService
 
@@ -72,6 +77,7 @@ class DocumentService:
             client = ClientRepository(ts, firm_id).get_by_id(payload.client_id)
             if client is None or client.status == "archived":
                 raise ConflictError("Client is missing or archived")
+            assert_client_abac(ts, ctx, firm_id, client.id, require_write=True)
 
             if payload.period_id is not None:
                 period = PeriodRepository(ts, firm_id).get_by_id(payload.period_id)
@@ -138,6 +144,7 @@ class DocumentService:
             doc = DocumentRepository(ts, firm_id).get_by_id(document_id)
             if doc is None:
                 raise NotFoundError("Document was not found")
+            assert_client_abac(ts, ctx, firm_id, doc.client_id, require_write=False)
             return DocumentResponse.model_validate(doc)
 
     def list_documents(
@@ -157,6 +164,9 @@ class DocumentService:
         assert firm_id is not None
 
         with tenant_session(self._session_factory, firm_id) as ts:
+            enforce_abac = should_enforce_client_abac(ts, ctx, firm_id)
+            if client_id is not None:
+                assert_client_abac(ts, ctx, firm_id, client_id, require_write=False)
             items, total = DocumentRepository(ts, firm_id).list_paginated(
                 offset=offset,
                 limit=limit,
@@ -165,6 +175,8 @@ class DocumentService:
                 processing_status=processing_status,
                 sort_by=sort_by,
                 sort_order=sort_order,
+                enforce_client_grants=enforce_abac,
+                actor_membership_id=ctx.active_membership_id,
             )
             return [DocumentResponse.model_validate(d) for d in items], total
 
@@ -180,6 +192,7 @@ class DocumentService:
             doc = doc_repo.get_by_id(payload.document_id)
             if doc is None:
                 raise NotFoundError("Document was not found")
+            assert_client_abac(ts, ctx, firm_id, doc.client_id, require_write=True)
 
             if payload.transaction_id is not None:
                 tx = TransactionRepository(ts, firm_id).get_by_id(payload.transaction_id)
@@ -235,3 +248,55 @@ class DocumentService:
                 },
             )
             return EvidenceLinkResponse.model_validate(link)
+
+    def soft_delete_document(
+        self, ctx: AuthContext, *, document_id: uuid.UUID
+    ) -> dict[str, str | bool]:
+        AuthorizationService.authorize_any(
+            ctx, required_permissions=("documents:upload", "retention:manage")
+        )
+        firm_id = ctx.active_firm_id
+        assert firm_id is not None and ctx.active_membership_id is not None
+
+        with tenant_session(self._session_factory, firm_id) as ts:
+            doc = DocumentRepository(ts, firm_id).get_by_id(document_id)
+            if doc is None:
+                raise NotFoundError("Document was not found")
+            assert_client_abac(ts, ctx, firm_id, doc.client_id, require_write=True)
+            if doc.legal_hold:
+                raise PolicyViolationError(
+                    "Document is under legal hold and cannot be deleted"
+                )
+            doc.deleted_at = datetime.now(timezone.utc)
+            doc.processing_status = "archived"
+            ts.flush()
+
+            rag_repo = RagDocumentRepository(ts, firm_id)
+            rag_repo.soft_delete_source(source_type="document", source_id=doc.id)
+            run_ids = list(
+                ts.execute(
+                    select(ExtractionRun.id).where(
+                        ExtractionRun.firm_id == firm_id,
+                        ExtractionRun.document_id == doc.id,
+                    )
+                ).scalars()
+            )
+            for rid in run_ids:
+                rag_repo.soft_delete_source(source_type="invoice", source_id=rid)
+
+            AuditService.record_firm_audit_event(
+                ts,
+                firm_id=firm_id,
+                actor_user_id=ctx.user_id,
+                actor_membership_id=ctx.active_membership_id,
+                actor_role=ctx.active_role_code or "member",
+                action="document.deleted",
+                entity_type="document",
+                entity_id=doc.id,
+                new_state_ref={
+                    "deleted": True,
+                    "rag_index_removed": True,
+                    "invoice_runs_removed": len(run_ids),
+                },
+            )
+            return {"document_id": str(doc.id), "deleted": True}

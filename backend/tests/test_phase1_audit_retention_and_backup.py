@@ -12,36 +12,27 @@ from sqlalchemy import create_engine, text
 from sqlalchemy.exc import DBAPIError, IntegrityError, ProgrammingError
 
 from app.db.session import tenant_session
+from app.security.audit import AuditService
 from tests.conftest import ClusterUrls, PG_BIN, SeededTenants
 
 
 def test_audit_event_immutable_for_app_and_migrator(
     pg_cluster: ClusterUrls, app_session_factory, migrator_engine, seeded_tenants: SeededTenants
 ) -> None:
-    audit_id = uuid.uuid4()
     corr_id = uuid.uuid4()
     with tenant_session(app_session_factory, seeded_tenants.firm_a_id) as s:
-        s.execute(
-            text(
-                """
-                INSERT INTO audit_events
-                  (id, firm_id, actor_user_id, actor_membership_id, actor_role, action,
-                   entity_type, entity_id, correlation_id, event_hash)
-                VALUES
-                  (:id, :f, :u, :m, 'partner_approver', 'exception.reviewed',
-                   'exception', :eid, :corr, :ehash)
-                """
-            ),
-            {
-                "id": audit_id,
-                "f": seeded_tenants.firm_a_id,
-                "u": seeded_tenants.admin_user_a_id,
-                "m": seeded_tenants.admin_membership_a_id,
-                "eid": seeded_tenants.exc_a_id,
-                "corr": corr_id,
-                "ehash": "e" * 64,
-            },
+        record = AuditService.record_firm_audit_event(
+            s,
+            firm_id=seeded_tenants.firm_a_id,
+            actor_user_id=seeded_tenants.admin_user_a_id,
+            actor_membership_id=seeded_tenants.admin_membership_a_id,
+            actor_role="partner_approver",
+            action="exception.reviewed",
+            entity_type="exception",
+            entity_id=seeded_tenants.exc_a_id,
+            correlation_id=corr_id,
         )
+        audit_id = record.id
 
     # 1. Runtime app role cannot UPDATE or DELETE audit_events (revoked privilege)
     with pytest.raises(ProgrammingError):
@@ -190,6 +181,11 @@ def test_pg_dump_and_pg_restore_roundtrip(
                 client_names = conn.execute(
                     text("SELECT legal_name FROM clients")
                 ).scalars().all()
-                assert client_names == ["Northstar Components Pvt. Ltd."]
+                distinct_firms = conn.execute(
+                    text("SELECT DISTINCT firm_id FROM clients")
+                ).scalars().all()
+                assert distinct_firms == [seeded_tenants.firm_a_id]
+                assert "Northstar Components Pvt. Ltd." in client_names
+                assert "Beacon Logistics Inc." not in client_names
         finally:
             eng.dispose()

@@ -43,7 +43,10 @@ def test_cross_tenant_read_update_delete_blocked(
 ) -> None:
     with tenant_session(app_session_factory, seeded_tenants.firm_a_id) as s:
         visible_clients = s.execute(text("SELECT id FROM clients")).scalars().all()
-        assert visible_clients == [seeded_tenants.client_a_id]
+        visible_firms = s.execute(text("SELECT DISTINCT firm_id FROM clients")).scalars().all()
+        assert visible_firms == [seeded_tenants.firm_a_id]
+        assert seeded_tenants.client_a_id in visible_clients
+        assert seeded_tenants.client_b_id not in visible_clients
 
         # Attempt to read Firm B exception explicitly by UUID
         firm_b_exc = s.execute(
@@ -108,8 +111,11 @@ def test_pooled_connection_does_not_leak_tenant_context(
     # Step 1: Run a Firm A transaction using pooled session
     with tenant_session(app_session_factory, seeded_tenants.firm_a_id) as s:
         assert (
-            s.execute(text("SELECT count(*) FROM clients")).scalar_one() == 1
+            s.execute(text("SELECT count(*) FROM clients")).scalar_one() >= 1
         )
+        assert s.execute(text("SELECT DISTINCT firm_id FROM clients")).scalars().all() == [
+            seeded_tenants.firm_a_id
+        ]
 
     # Step 2: Borrow raw connection from the same pool without setting tenant context
     with app_engine.connect() as conn:

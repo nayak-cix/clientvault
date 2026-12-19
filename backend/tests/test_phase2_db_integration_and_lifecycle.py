@@ -31,7 +31,8 @@ def test_role_grant_hardening_migration_0002(
     try:
         with session.begin():
             perm_count = session.execute(text("SELECT count(*) FROM permissions")).scalar_one()
-            assert perm_count == 14
+            # 14 Phase 1 baseline permissions + 7 MC-02B functional-GL/FX/reporting permissions
+            assert perm_count == 21
 
             # Write to permissions must be denied
             with pytest.raises(ProgrammingError):
@@ -93,7 +94,11 @@ def test_open_tenant_db_session_commits_rolls_back_and_preserves_rls(
                 model = Client
 
             repo = _ClientRepo(session, seeded_tenants.firm_a_id)
-            assert repo.count_all() == 1
+            assert repo.count_all() >= 1
+            distinct_firms = session.execute(
+                text("SELECT DISTINCT firm_id FROM clients")
+            ).scalars().all()
+            assert distinct_firms == [seeded_tenants.firm_a_id]
 
             # Mismatched firm_id triggers TenantContextError
             with pytest.raises(TenantContextError):
@@ -139,10 +144,15 @@ def test_concurrent_tenant_requests_preserve_isolation(
 ) -> None:
     from app.db.session import tenant_session
 
-    def _query_firm(firm_id: uuid.UUID, expected_name: str) -> bool:
+    def _query_firm(firm_id: uuid.UUID, expected_name: str, forbidden_name: str) -> bool:
         with tenant_session(app_session_factory, firm_id) as session:
             names = session.execute(text("SELECT legal_name FROM clients")).scalars().all()
-            return names == [expected_name]
+            firms = session.execute(text("SELECT DISTINCT firm_id FROM clients")).scalars().all()
+            return (
+                firms == [firm_id]
+                and expected_name in names
+                and forbidden_name not in names
+            )
 
     tasks = []
     with ThreadPoolExecutor(max_workers=6) as pool:
@@ -153,6 +163,7 @@ def test_concurrent_tenant_requests_preserve_isolation(
                         _query_firm,
                         seeded_tenants.firm_a_id,
                         "Northstar Components Pvt. Ltd.",
+                        "Beacon Logistics Inc.",
                     )
                 )
             else:
@@ -161,6 +172,7 @@ def test_concurrent_tenant_requests_preserve_isolation(
                         _query_firm,
                         seeded_tenants.firm_b_id,
                         "Beacon Logistics Inc.",
+                        "Northstar Components Pvt. Ltd.",
                     )
                 )
 

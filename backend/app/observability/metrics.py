@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from threading import Lock
+from typing import Any
 
 
 @dataclass
@@ -18,6 +19,17 @@ class ObservabilityRegistry:
     ai_prompt_tokens_total: int = 0
     ai_completion_tokens_total: int = 0
     ai_estimated_cost_usd: float = 0.0
+    _trace_recorder: Any | None = field(default=None, repr=False)
+
+    def set_trace_recorder(self, recorder: Any | None) -> None:
+        with self._lock:
+            self._trace_recorder = recorder
+
+    def record_trace(self, **kwargs: Any) -> Any:
+        recorder = self._trace_recorder
+        if recorder is None:
+            return None
+        return recorder.record_trace(**kwargs)
 
     def record_health_check(self, *, ready: bool) -> None:
         with self._lock:

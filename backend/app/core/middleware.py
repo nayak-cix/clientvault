@@ -141,7 +141,15 @@ class RequestContextMiddleware:
                     (b"x-frame-options", b"DENY"),
                     (b"referrer-policy", b"strict-origin-when-cross-origin"),
                     (b"cache-control", b"no-store"),
+                    (b"permissions-policy", b"geolocation=(), camera=(), microphone=()"),
                 ]
+                if not (
+                    request.url.path.endswith("/docs")
+                    or request.url.path.endswith("/redoc")
+                ):
+                    headers_to_add.append(
+                        (b"content-security-policy", b"default-src 'none'; frame-ancestors 'none'")
+                    )
                 existing_names = {k.lower() for k, _ in headers}
                 for key, val in headers_to_add:
                     if key not in existing_names:
@@ -195,4 +203,6 @@ class RequestContextMiddleware:
         response.headers["X-Frame-Options"] = "DENY"
         response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
         response.headers["Cache-Control"] = "no-store"
+        response.headers["Permissions-Policy"] = "geolocation=(), camera=(), microphone=()"
+        response.headers["Content-Security-Policy"] = "default-src 'none'; frame-ancestors 'none'"
         await response(scope, receive, send)

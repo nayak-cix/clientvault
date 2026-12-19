@@ -66,16 +66,16 @@ def get_firm_policy_record(session: Session, firm_id: uuid.UUID) -> dict[str, An
     return merged
 
 
-def assert_external_ai_authorized(
+def assert_external_provider_authorized(
     session: Session,
     *,
     firm_id: uuid.UUID,
     settings: AppSettings,
-    model_provider: ModelProvider,
+    provider: Any,
 ) -> dict[str, Any]:
-    """Enforce deployment + firm-level external AI transmission authorization before outbound calls."""
+    """Enforce deployment + firm-level external transmission consent for any LLM or embedding provider."""
     policy = get_firm_policy_record(session, firm_id)
-    health = model_provider.health_check()
+    health = provider.health_check()
     if health.mode != "external":
         return policy
 
@@ -90,12 +90,28 @@ def assert_external_ai_authorized(
                 "External AI data transmission is not authorized for this firm; explicit firm consent is required"
             )
         approved_provider = policy.get("approved_provider")
-        if approved_provider and approved_provider != model_provider.provider_name:
+        if approved_provider and approved_provider != provider.provider_name:
             raise PolicyViolationError(
-                f"Firm external AI policy approves '{approved_provider}', not '{model_provider.provider_name}'"
+                f"Firm external AI policy approves '{approved_provider}', not '{provider.provider_name}'"
             )
 
     return policy
+
+
+def assert_external_ai_authorized(
+    session: Session,
+    *,
+    firm_id: uuid.UUID,
+    settings: AppSettings,
+    model_provider: ModelProvider,
+) -> dict[str, Any]:
+    """Enforce deployment + firm-level external AI transmission authorization before outbound calls."""
+    return assert_external_provider_authorized(
+        session,
+        firm_id=firm_id,
+        settings=settings,
+        provider=model_provider,
+    )
 
 
 class AiPolicyService:

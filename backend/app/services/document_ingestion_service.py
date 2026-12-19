@@ -86,34 +86,38 @@ class DocumentIngestionService:
         try:
             sha256 = hashlib.sha256()
             head = bytearray()
+            raw_buffer = bytearray()
             total_bytes = 0
             limit = self._settings.max_document_upload_bytes
 
-            with staging_path.open("wb") as handle:
-                async for chunk in chunks:
-                    if not chunk:
-                        continue
-                    total_bytes += len(chunk)
-                    if total_bytes > limit:
-                        raise ValidationError(
-                            f"Uploaded file exceeds maximum allowed size of {limit} bytes"
-                        )
-                    if len(head) < 1024:
-                        head.extend(chunk[: 1024 - len(head)])
-                    sha256.update(chunk)
-                    handle.write(chunk)
+            async for chunk in chunks:
+                if not chunk:
+                    continue
+                total_bytes += len(chunk)
+                if total_bytes > limit:
+                    raise ValidationError(
+                        f"Uploaded file exceeds maximum allowed size of {limit} bytes"
+                    )
+                if len(head) < 1024:
+                    head.extend(chunk[: 1024 - len(head)])
+                sha256.update(chunk)
+                raw_buffer.extend(chunk)
 
             if total_bytes == 0:
                 raise ValidationError("Uploaded document cannot be empty")
 
+            raw_bytes = bytes(raw_buffer)
             verified_mime = detect_mime_from_signature(bytes(head), norm_mime, safe_filename)
             if verified_mime == "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet":
                 validate_zip_container_safety(
-                    staging_path,
+                    raw_bytes,
                     max_uncompressed_bytes=limit * 4,
                 )
 
+            # Persist staging only in AES-256-GCM encrypted form (never raw plaintext).
+            self._storage.write_encrypted_staging(staging_path, raw_bytes)
             digest = sha256.hexdigest()
+            doc_aad = f"firm={firm_id}:client={client_id}:sha256={digest}"
 
             # Check duplicate and tenant ownership before AV scan & storage commit
             with tenant_session(self._session_factory, firm_id) as ts:
@@ -143,6 +147,10 @@ class DocumentIngestionService:
                     detail="Antivirus scanning disabled by configuration; blocked from trusted AI processing",
                     engine_name="disabled",
                 )
+            elif hasattr(self._av_scanner, "scan_bytes"):
+                scan_res = self._av_scanner.scan_bytes(
+                    raw_bytes, timeout_seconds=self._settings.av_timeout_seconds
+                )
             else:
                 scan_res = self._av_scanner.scan_file(
                     staging_path, timeout_seconds=self._settings.av_timeout_seconds
@@ -170,7 +178,11 @@ class DocumentIngestionService:
                 )
 
             storage_key = self._storage.allocate_key(firm_id=firm_id, client_id=client_id)
-            self._storage.commit_staging_file(staging_path, storage_key)
+            self._storage.commit_staging_file(
+                staging_path,
+                storage_key,
+                associated_data=doc_aad,
+            )
             committed_key = storage_key
 
             proc_status = "validated" if scan_res.status == "clean" else "registered"
@@ -186,7 +198,7 @@ class DocumentIngestionService:
                     mime_type=verified_mime,
                     byte_size=total_bytes,
                     sha256_digest=digest,
-                    encryption_key_id=self._settings.encryption_key_id,
+                    encryption_key_id=self._storage.active_key_id,
                     encryption_algo="AES-256-GCM",
                     uploaded_by_membership_id=ctx.active_membership_id,
                     processing_status=proc_status,
@@ -225,8 +237,7 @@ class DocumentIngestionService:
                     pass
             raise
         finally:
-            if staging_path.exists():
-                try:
-                    staging_path.unlink()
-                except OSError:
-                    pass
+            try:
+                self._storage.discard_staging_file(staging_path)
+            except OSError:
+                pass

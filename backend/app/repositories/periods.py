@@ -11,6 +11,7 @@ from sqlalchemy.orm import Session
 from app.core.exceptions import ValidationError
 from app.db.models.accounting import AccountingPeriod
 from app.db.models.governance import SystemConfiguration
+from app.db.models.rag import ClientAccessGrant
 from app.repositories.base import TenantScopedRepository
 
 _PERIOD_SORT_COLUMNS = {
@@ -91,6 +92,8 @@ class PeriodRepository(TenantScopedRepository[AccountingPeriod]):
         close_status: str | None = None,
         sort_by: str = "start_date",
         sort_order: str = "desc",
+        enforce_client_grants: bool = False,
+        actor_membership_id: uuid.UUID | None = None,
     ) -> tuple[list[AccountingPeriod], int]:
         if sort_by not in _PERIOD_SORT_COLUMNS:
             raise ValidationError(f"Unsupported sort_by field '{sort_by}'")
@@ -102,6 +105,18 @@ class PeriodRepository(TenantScopedRepository[AccountingPeriod]):
             base = base.where(AccountingPeriod.client_id == client_id)
         if close_status is not None:
             base = base.where(AccountingPeriod.close_status == close_status)
+        if enforce_client_grants:
+            if actor_membership_id is None:
+                return [], 0
+            base = base.where(
+                select(ClientAccessGrant.id)
+                .where(
+                    ClientAccessGrant.firm_id == self.firm_id,
+                    ClientAccessGrant.membership_id == actor_membership_id,
+                    ClientAccessGrant.client_id == AccountingPeriod.client_id,
+                )
+                .exists()
+            )
 
         total = int(
             self.session.execute(

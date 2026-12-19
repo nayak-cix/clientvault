@@ -5,15 +5,24 @@
 
 export const API_BASE = process.env.NEXT_PUBLIC_API_BASE_URL || '/api/v1';
 
+export interface ApiErrorDetail {
+  loc?: string[];
+  msg?: string;
+  type?: string;
+  error?: string;
+}
+
 export class ApiError extends Error {
   status: number;
   code: string;
+  details: ApiErrorDetail[];
 
-  constructor(status: number, code: string, message: string) {
+  constructor(status: number, code: string, message: string, details: ApiErrorDetail[] = []) {
     super(message);
     this.name = 'ApiError';
     this.status = status;
     this.code = code;
+    this.details = details;
   }
 }
 
@@ -22,6 +31,52 @@ export class BackendUnavailableError extends Error {
     super(message);
     this.name = 'BackendUnavailableError';
   }
+}
+
+export function generateIdempotencyKey(prefix = 'cv'): string {
+  const random =
+    typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+      ? crypto.randomUUID()
+      : `${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+  return `${prefix}-${random}`;
+}
+
+export function formatApiError(err: unknown, fallback = 'Request failed.'): string {
+  if (err instanceof BackendUnavailableError) {
+    return err.message;
+  }
+  if (err instanceof ApiError) {
+    if (err.status === 401) {
+      return `Authentication required (401): ${err.message}`;
+    }
+    if (err.status === 403) {
+      return `Access denied by policy (403): ${err.message}`;
+    }
+    if (err.status === 404) {
+      return `Record not found (404): ${err.message}`;
+    }
+    if (err.status === 409) {
+      return `Conflict / state lock (409): ${err.message}`;
+    }
+    if (err.status === 422) {
+      const detailText = err.details
+        .map((d) => {
+          const path = Array.isArray(d.loc) && d.loc.length > 0 ? `${d.loc.join('.')}: ` : '';
+          return `${path}${d.msg || d.error || ''}`.trim();
+        })
+        .filter(Boolean)
+        .slice(0, 3)
+        .join(' · ');
+      return detailText
+        ? `Validation failed (422): ${err.message} (${detailText})`
+        : `Validation failed (422): ${err.message}`;
+    }
+    if (err.status >= 500) {
+      return `Service error (${err.status}): ${err.message}`;
+    }
+    return err.message;
+  }
+  return err instanceof Error ? err.message : fallback;
 }
 
 let memoryCsrfToken: string | null = null;
@@ -42,7 +97,7 @@ export function setCsrfToken(token: string | null) {
   memoryCsrfToken = token;
 }
 
-async function requestJson<T>(
+export async function requestJson<T>(
   path: string,
   options: RequestInit = {}
 ): Promise<T> {
@@ -85,7 +140,8 @@ async function requestJson<T>(
   if (!res.ok) {
     const errBody = payload?.error;
     if (errBody && typeof errBody.message === 'string') {
-      throw new ApiError(res.status, errBody.code || 'api_error', errBody.message);
+      const details = Array.isArray(errBody.details) ? errBody.details : [];
+      throw new ApiError(res.status, errBody.code || 'api_error', errBody.message, details);
     }
     throw new ApiError(res.status, 'api_error', `Request failed (${res.status}).`);
   }
@@ -389,5 +445,145 @@ export async function addExceptionNote(
       body: JSON.stringify({ body }),
     }
   );
+  return res.data;
+}
+
+export interface ApiFirmCurrencySettings {
+  firm_id: string;
+  firm_code: string;
+  firm_name: string;
+  base_currency: string;
+  currency_minor_units: number;
+  currency_display_name: string;
+  status: string;
+  has_existing_clients: boolean;
+  has_posted_transactions: boolean;
+  has_ledger_entries: boolean;
+  has_fx_translation_snapshots: boolean;
+  updated_at: string;
+}
+
+export async function fetchFirmSettings(): Promise<ApiFirmCurrencySettings> {
+  const res = await requestJson<ApiEnvelope<ApiFirmCurrencySettings>>('/firm/settings');
+  return res.data;
+}
+
+export async function updateFirmBaseCurrency(payload: {
+  base_currency: string;
+  change_reason: string;
+  confirm_existing_financial_records: boolean;
+}): Promise<{
+  settings: ApiFirmCurrencySettings;
+  previous_base_currency: string;
+  new_base_currency: string;
+  historical_records_preserved: boolean;
+  policy_note: string;
+}> {
+  const res = await requestJson<
+    ApiEnvelope<{
+      settings: ApiFirmCurrencySettings;
+      previous_base_currency: string;
+      new_base_currency: string;
+      historical_records_preserved: boolean;
+      policy_note: string;
+    }>
+  >('/firm/settings/base-currency', {
+    method: 'PATCH',
+    body: JSON.stringify(payload),
+  });
+  return res.data;
+}
+
+/* ---------- MC-02B / MC-02C FX Policies, Journals, Revaluations, Settlements & Translations ---------- */
+
+export interface ApiEntityFxPolicy {
+  id: string | null;
+  firm_id: string;
+  client_id: string | null;
+  scope: 'client_override' | 'firm_default' | 'system_default';
+  version: number;
+  allow_legacy_single_sided_posting: boolean;
+  revaluation_reversal_policy: 'no_reversal_cumulative' | 'auto_reverse_next_period';
+  non_monetary_fx_oci_enabled: boolean;
+  spot_rate_max_age_hours: number | null;
+  closing_rate_max_age_hours: number | null;
+  preferred_rate_source: string | null;
+  allow_inverse_rates: boolean;
+  allow_cross_currency_gl_posting: boolean;
+  rounding_policy: 'ROUND_HALF_UP' | 'ROUND_HALF_EVEN';
+  max_rounding_residual_abs: string | null;
+  require_revaluation_before_close: boolean;
+  auto_post_requires_approval: boolean;
+  income_expense_translation_method: 'transaction_date' | 'period_average';
+  hyperinflation_flag: boolean;
+}
+
+export interface ApiJournalEntry {
+  id: string;
+  firm_id: string;
+  client_id: string;
+  period_id: string;
+  journal_ref: string;
+  entry_kind: string;
+  entry_date: string;
+  description: string;
+  functional_currency: string;
+  total_functional_debit: string;
+  total_functional_credit: string;
+  status: string;
+  requires_approval: boolean;
+  is_legacy_single_sided: boolean;
+}
+
+export async function fetchEffectiveFxPolicy(clientId?: string): Promise<ApiEntityFxPolicy> {
+  const query = clientId ? `?client_id=${encodeURIComponent(clientId)}` : '';
+  const res = await requestJson<ApiEnvelope<ApiEntityFxPolicy>>(`/fx/policies/effective${query}`);
+  return res.data;
+}
+
+export async function fetchJournals(params?: {
+  client_id?: string;
+  period_id?: string;
+  status?: string;
+}): Promise<ApiJournalEntry[]> {
+  const sp = new URLSearchParams();
+  if (params?.client_id) sp.set('client_id', params.client_id);
+  if (params?.period_id) sp.set('period_id', params.period_id);
+  if (params?.status) sp.set('status', params.status);
+  const qs = sp.toString();
+  const res = await requestJson<{ data: ApiJournalEntry[] }>(`/journals${qs ? `?${qs}` : ''}`);
+  return res.data;
+}
+
+export async function runFxRevaluation(payload: {
+  client_id: string;
+  period_id: string;
+  idempotency_key?: string;
+  valuation_date?: string;
+  rate_source?: string;
+}): Promise<Record<string, unknown>> {
+  const key = payload.idempotency_key ?? generateIdempotencyKey('fxrev');
+  const res = await requestJson<ApiEnvelope<Record<string, unknown>>>('/fx/revaluations', {
+    method: 'POST',
+    headers: { 'Idempotency-Key': key },
+    body: JSON.stringify({ ...payload, idempotency_key: key }),
+  });
+  return res.data;
+}
+
+export async function runPresentationTranslation(payload: {
+  client_id: string;
+  period_id: string;
+  presentation_currency?: string;
+  income_expense_method?: 'transaction_date' | 'period_average';
+  rate_source?: string;
+  idempotency_key?: string;
+}): Promise<Record<string, unknown>> {
+  const key = payload.idempotency_key ?? generateIdempotencyKey('ptrans');
+  const res = await requestJson<ApiEnvelope<Record<string, unknown>>>('/reporting/translations', {
+    method: 'POST',
+    headers: { 'Idempotency-Key': key },
+    body: JSON.stringify({ ...payload, idempotency_key: key }),
+  });
   return res.data;
 }

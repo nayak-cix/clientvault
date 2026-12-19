@@ -8,6 +8,8 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
+from app.core.currencies import validate_currency_code
+
 ClientLifecycleStatus = Literal["active", "onboarding", "inactive", "archived"]
 ClientMutableStatus = Literal["active", "onboarding", "inactive"]
 
@@ -21,6 +23,11 @@ class ClientCreateRequest(BaseModel):
     registration_ref: str | None = Field(default=None, max_length=120)
     functional_currency: str = Field(pattern=r"^[A-Z]{3}$")
     status: Literal["active", "onboarding"] = "active"
+
+    @field_validator("functional_currency")
+    @classmethod
+    def _validate_currency(cls, value: str) -> str:
+        return validate_currency_code(value).code
 
     @field_validator("client_code", "legal_name")
     @classmethod
@@ -39,6 +46,13 @@ class ClientUpdateRequest(BaseModel):
     registration_ref: str | None = Field(default=None, max_length=120)
     functional_currency: str | None = Field(default=None, pattern=r"^[A-Z]{3}$")
     status: ClientMutableStatus | None = None
+
+    @field_validator("functional_currency")
+    @classmethod
+    def _validate_optional_currency(cls, value: str | None) -> str | None:
+        if value is not None:
+            return validate_currency_code(value).code
+        return value
 
 
 class ClientResponse(BaseModel):

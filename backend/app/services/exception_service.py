@@ -32,6 +32,7 @@ from app.schemas.exceptions import (
     ExceptionUpdateRequest,
 )
 from app.security.audit import AuditService
+from app.services._fx_governance import assert_client_abac, should_enforce_client_abac
 from app.services.auth_service import AuthContext
 from app.services.authorization_service import AuthorizationService
 
@@ -86,6 +87,7 @@ class ExceptionService:
                 client = ClientRepository(ts, firm_id).get_by_id(payload.client_id)
                 if client is None or client.status == "archived":
                     raise ConflictError("Client is missing or archived")
+                assert_client_abac(ts, ctx, firm_id, client.id, require_write=True)
 
                 period = PeriodRepository(ts, firm_id).get_by_id(payload.period_id)
                 if period is None or period.client_id != payload.client_id:
@@ -168,6 +170,7 @@ class ExceptionService:
             exc = ExceptionRepository(ts, firm_id).get_by_id(exception_id)
             if exc is None:
                 raise NotFoundError("Exception was not found")
+            assert_client_abac(ts, ctx, firm_id, exc.client_id, require_write=False)
             return ExceptionResponse.model_validate(exc)
 
     def list_exceptions(
@@ -189,6 +192,9 @@ class ExceptionService:
         assert firm_id is not None
 
         with tenant_session(self._session_factory, firm_id) as ts:
+            enforce_abac = should_enforce_client_abac(ts, ctx, firm_id)
+            if client_id is not None:
+                assert_client_abac(ts, ctx, firm_id, client_id, require_write=False)
             items, total = ExceptionRepository(ts, firm_id).list_paginated(
                 offset=offset,
                 limit=limit,
@@ -199,6 +205,8 @@ class ExceptionService:
                 status=status,
                 sort_by=sort_by,
                 sort_order=sort_order,
+                enforce_client_grants=enforce_abac,
+                actor_membership_id=ctx.active_membership_id,
             )
             return [ExceptionResponse.model_validate(e) for e in items], total
 
@@ -219,6 +227,7 @@ class ExceptionService:
             )
             if exc is None:
                 raise NotFoundError("Exception was not found")
+            assert_client_abac(ts, ctx, firm_id, exc.client_id, require_write=True)
             if exc.status in ("resolved", "dismissed"):
                 raise ConflictError("Terminal exception cannot be modified")
             if exc.version != payload.version:
@@ -272,6 +281,7 @@ class ExceptionService:
             exc = repo.get_by_id(exception_id, for_update=True)
             if exc is None:
                 raise NotFoundError("Exception was not found")
+            assert_client_abac(ts, ctx, firm_id, exc.client_id, require_write=True)
             if exc.status in ("resolved", "dismissed"):
                 raise ConflictError("Cannot assign a terminal exception")
             if exc.version != payload.version:
@@ -348,6 +358,7 @@ class ExceptionService:
             exc = repo.get_by_id(exception_id, for_update=True)
             if exc is None:
                 raise NotFoundError("Exception was not found")
+            assert_client_abac(ts, ctx, firm_id, exc.client_id, require_write=True)
             if exc.version != payload.version:
                 raise ConflictError("Exception version conflict")
 
@@ -405,6 +416,7 @@ class ExceptionService:
             exc = repo.get_by_id(exception_id)
             if exc is None:
                 raise NotFoundError("Exception was not found")
+            assert_client_abac(ts, ctx, firm_id, exc.client_id, require_write=True)
             repo.add_comment(
                 exception_id=exc.id,
                 author_membership_id=ctx.active_membership_id,
@@ -434,6 +446,7 @@ class ExceptionService:
             exc = repo.get_by_id(exception_id)
             if exc is None:
                 raise NotFoundError("Exception was not found")
+            assert_client_abac(ts, ctx, firm_id, exc.client_id, require_write=False)
             assignments, comments, evidence, audits = repo.get_activity_history(exc.id)
 
             items: list[ExceptionActivityItem] = []

@@ -6,10 +6,15 @@ from dataclasses import dataclass
 from decimal import Decimal
 from typing import Any
 
+from app.core.currencies import (
+    currency_minor_units,
+    currency_reconciliation_tolerance,
+    get_currency_info,
+    has_valid_minor_unit_precision,
+)
+
 from .extraction import ExtractionOutput
 from .ocr import OcrNormalizedDocument
-
-_TOLERANCE = Decimal("0.0100")
 
 
 @dataclass(frozen=True)
@@ -85,7 +90,29 @@ def validate_extraction(
             )
         )
 
-    if not payload.get("currency"):
+    malformed_fields: set[str] = set()
+    for fld in extraction.fields:
+        if (
+            fld.value_type == "decimal"
+            and fld.raw_value_text is not None
+            and fld.raw_value_text.strip() != ""
+            and fld.normalized_value_json is None
+        ):
+            malformed_fields.add(fld.field_path)
+            findings.append(
+                ValidationFinding(
+                    code="malformed_numeric_value",
+                    severity="error",
+                    field_path=fld.field_path,
+                    message=f"Malformed numeric value in '{fld.field_path}': '{fld.raw_value_text.strip()[:80]}'",
+                )
+            )
+
+    doc_currency_raw = payload.get("currency")
+    doc_currency = str(doc_currency_raw).strip().upper() if doc_currency_raw else None
+    tolerance = currency_reconciliation_tolerance(doc_currency)
+
+    if not doc_currency:
         findings.append(
             ValidationFinding(
                 code="missing_currency",
@@ -94,6 +121,61 @@ def validate_extraction(
                 message="ISO-4217 currency could not be verified from document text",
             )
         )
+    else:
+        cinfo = get_currency_info(doc_currency)
+        if cinfo is None or cinfo.status != "active":
+            findings.append(
+                ValidationFinding(
+                    code="unsupported_or_deprecated_currency",
+                    severity="error",
+                    field_path="currency",
+                    message=f"Currency '{doc_currency}' is deprecated or unsupported",
+                )
+            )
+        else:
+            monetary_checks: list[tuple[str, Any]] = []
+            for key in (
+                "subtotal",
+                "discount_amount",
+                "tax_amount",
+                "total",
+                "outstanding_balance",
+                "opening_balance",
+                "closing_balance",
+                "gross_pay",
+                "deductions",
+                "taxes",
+                "net_pay",
+            ):
+                if key in payload:
+                    monetary_checks.append((key, payload.get(key)))
+            for idx, li in enumerate(payload.get("line_items") or []):
+                if isinstance(li, dict):
+                    monetary_checks.append((f"line_items[{idx}].amount", li.get("amount")))
+            for idx, tx in enumerate(payload.get("transactions") or []):
+                if isinstance(tx, dict):
+                    monetary_checks.append((f"transactions[{idx}].debit", tx.get("debit")))
+                    monetary_checks.append((f"transactions[{idx}].credit", tx.get("credit")))
+                    monetary_checks.append(
+                        (f"transactions[{idx}].running_balance", tx.get("running_balance"))
+                    )
+            expected_units = currency_minor_units(doc_currency)
+            for path_label, raw_num in monetary_checks:
+                dec_num = _d(raw_num)
+                if dec_num is not None and not has_valid_minor_unit_precision(
+                    dec_num, doc_currency
+                ):
+                    findings.append(
+                        ValidationFinding(
+                            code="minor_unit_precision_violation",
+                            severity="error",
+                            field_path=path_label,
+                            message=(
+                                f"Field '{path_label}' value {dec_num} exceeds {expected_units} "
+                                f"minor-unit decimal places allowed for currency '{doc_currency}'"
+                            ),
+                        )
+                    )
 
     if cat in ("sales_invoice", "purchase_invoice", "credit_note", "debit_note"):
         if not payload.get("invoice_number"):
@@ -118,18 +200,45 @@ def validate_extraction(
             )
         line_items = payload.get("line_items") or []
         sub = _d(payload.get("subtotal"))
-        disc = _d(payload.get("discount_amount")) or Decimal("0")
+        disc = _d(payload.get("discount_amount"))
         tax = _d(payload.get("tax_amount"))
         tot = _d(payload.get("total"))
 
-        if line_items and sub is not None:
+        has_nonzero_discount = disc is not None and disc != Decimal("0")
+        conv = payload.get("credit_note_sign_convention") if cat == "credit_note" else None
+        if cat == "credit_note":
+            if conv not in (None, "negative_signed", "positive_magnitude"):
+                findings.append(
+                    ValidationFinding(
+                        code="ambiguous_credit_note_sign_convention",
+                        severity="error",
+                        field_path="credit_note_sign_convention",
+                        message="Credit note sign convention is ambiguous or contradictory; human review required",
+                    )
+                )
+            elif conv is None and has_nonzero_discount:
+                findings.append(
+                    ValidationFinding(
+                        code="missing_credit_note_sign_convention",
+                        severity="error",
+                        field_path="credit_note_sign_convention",
+                        message="Credit note with non-zero discount requires an explicit or unambiguous sign convention",
+                    )
+                )
+
+        malformed_line_item_amounts = any(
+            p.startswith("line_items[") and p.endswith(".amount")
+            for p in malformed_fields
+        )
+        if line_items and sub is not None and "discount_amount" not in malformed_fields:
             li_sum = Decimal("0")
+            all_amounts_present = True
             for li in line_items:
                 qty = _d(li.get("quantity"))
                 up = _d(li.get("unit_price"))
                 amt = _d(li.get("amount"))
                 if qty is not None and up is not None and amt is not None:
-                    if abs((qty * up) - amt) > _TOLERANCE:
+                    if abs((qty * up) - amt) > tolerance:
                         findings.append(
                             ValidationFinding(
                                 code="line_item_arithmetic_mismatch",
@@ -140,18 +249,36 @@ def validate_extraction(
                         )
                 if amt is not None:
                     li_sum += amt
-            if abs((li_sum - disc) - sub) > _TOLERANCE:
-                findings.append(
-                    ValidationFinding(
-                        code="subtotal_mismatch",
-                        severity="error",
-                        field_path="subtotal",
-                        message=f"Line items net of discount ({li_sum - disc}) != subtotal ({sub})",
+                else:
+                    all_amounts_present = False
+            if all_amounts_present and not malformed_line_item_amounts:
+                disc_mag = abs(disc) if disc is not None else Decimal("0")
+                expected_sub: Decimal | None
+                if cat == "credit_note":
+                    if conv == "negative_signed":
+                        expected_sub = li_sum + disc_mag
+                    elif conv == "positive_magnitude":
+                        expected_sub = li_sum - disc_mag
+                    elif not has_nonzero_discount:
+                        expected_sub = li_sum
+                    else:
+                        expected_sub = None
+                else:
+                    # Invoices and debit notes reduce gross line items by discount magnitude
+                    # whether printed as positive (100.00) or negative (-100.00).
+                    expected_sub = li_sum - disc_mag
+                if expected_sub is not None and abs(expected_sub - sub) > tolerance:
+                    findings.append(
+                        ValidationFinding(
+                            code="subtotal_mismatch",
+                            severity="error",
+                            field_path="subtotal",
+                            message=f"Line items net of discount ({expected_sub}) != subtotal ({sub})",
+                        )
                     )
-                )
         if sub is not None and tot is not None:
             expected_tot = sub + (tax or Decimal("0"))
-            if abs(expected_tot - tot) > _TOLERANCE:
+            if abs(expected_tot - tot) > tolerance:
                 findings.append(
                     ValidationFinding(
                         code="invoice_total_mismatch",
@@ -160,7 +287,7 @@ def validate_extraction(
                         message=f"subtotal + tax ({expected_tot}) != total ({tot})",
                     )
                 )
-        if tot is None:
+        if tot is None and "total" not in malformed_fields:
             findings.append(
                 ValidationFinding(
                     code="missing_invoice_total",
@@ -185,14 +312,35 @@ def validate_extraction(
         opening = _d(payload.get("opening_balance"))
         closing = _d(payload.get("closing_balance"))
         txs = payload.get("transactions") or []
-        if opening is not None and closing is not None:
+        malformed_tx_rows = any(p.startswith("transactions[") for p in malformed_fields)
+        if opening is not None and closing is not None and not malformed_tx_rows:
             running = opening
             for idx, tx in enumerate(txs):
-                deb = _d(tx.get("debit")) or Decimal("0")
-                cred = _d(tx.get("credit")) or Decimal("0")
+                deb_raw = _d(tx.get("debit"))
+                cred_raw = _d(tx.get("credit"))
+                if deb_raw is not None and deb_raw < Decimal("0"):
+                    findings.append(
+                        ValidationFinding(
+                            code="negative_bank_statement_amount",
+                            severity="error",
+                            field_path=f"transactions[{idx}].debit",
+                            message=f"Bank statement debit cannot be negative ({deb_raw})",
+                        )
+                    )
+                if cred_raw is not None and cred_raw < Decimal("0"):
+                    findings.append(
+                        ValidationFinding(
+                            code="negative_bank_statement_amount",
+                            severity="error",
+                            field_path=f"transactions[{idx}].credit",
+                            message=f"Bank statement credit cannot be negative ({cred_raw})",
+                        )
+                    )
+                deb = deb_raw or Decimal("0")
+                cred = cred_raw or Decimal("0")
                 running = running + cred - deb
                 stmt_bal = _d(tx.get("running_balance"))
-                if stmt_bal is not None and abs(running - stmt_bal) > _TOLERANCE:
+                if stmt_bal is not None and abs(running - stmt_bal) > tolerance:
                     findings.append(
                         ValidationFinding(
                             code="bank_running_balance_mismatch",
@@ -201,7 +349,7 @@ def validate_extraction(
                             message=f"Expected running balance {running}, found {stmt_bal}",
                         )
                     )
-            if abs(running - closing) > _TOLERANCE:
+            if abs(running - closing) > tolerance:
                 findings.append(
                     ValidationFinding(
                         code="bank_closing_balance_mismatch",
@@ -210,7 +358,10 @@ def validate_extraction(
                         message=f"Computed closing balance ({running}) != closing_balance ({closing})",
                     )
                 )
-        elif opening is None or closing is None:
+        elif (
+            (opening is None and "opening_balance" not in malformed_fields)
+            or (closing is None and "closing_balance" not in malformed_fields)
+        ):
             findings.append(
                 ValidationFinding(
                     code="missing_statement_balances",
@@ -225,7 +376,7 @@ def validate_extraction(
         tax = _d(payload.get("tax_amount"))
         tot = _d(payload.get("total"))
         if sub is not None and tax is not None and tot is not None:
-            if abs((sub + tax) - tot) > _TOLERANCE:
+            if abs((sub + tax) - tot) > tolerance:
                 findings.append(
                     ValidationFinding(
                         code="receipt_total_mismatch",
@@ -234,7 +385,7 @@ def validate_extraction(
                         message=f"subtotal + tax ({sub + tax}) != total ({tot})",
                     )
                 )
-        if tot is None:
+        if tot is None and "total" not in malformed_fields:
             findings.append(
                 ValidationFinding(
                     code="missing_receipt_total",
@@ -250,7 +401,7 @@ def validate_extraction(
         tax = _d(payload.get("taxes")) or Decimal("0")
         net = _d(payload.get("net_pay"))
         if gross is not None and net is not None:
-            if abs((gross - ded - tax) - net) > _TOLERANCE:
+            if abs((gross - ded - tax) - net) > tolerance:
                 findings.append(
                     ValidationFinding(
                         code="payroll_net_mismatch",
@@ -259,7 +410,10 @@ def validate_extraction(
                         message=f"gross - deductions - taxes ({gross - ded - tax}) != net_pay ({net})",
                     )
                 )
-        else:
+        elif (
+            (gross is None and "gross_pay" not in malformed_fields)
+            or (net is None and "net_pay" not in malformed_fields)
+        ):
             findings.append(
                 ValidationFinding(
                     code="missing_payroll_amounts",
@@ -288,8 +442,8 @@ def validate_extraction(
 
     has_errors = any(f.severity == "error" for f in findings)
     validation_passed = not has_errors
-    ocr_ok = float(ocr_doc.average_confidence) >= ocr_review_threshold
-    ext_ok = float(ext_conf) >= extraction_review_threshold
+    ocr_ok = ocr_doc.average_confidence >= Decimal(str(ocr_review_threshold))
+    ext_ok = ext_conf >= Decimal(str(extraction_review_threshold))
 
     status = "needs_review" if validation_passed else "validation_failed"
     # Phase 5 invariant: AI output NEVER self-approves into verified accounting data

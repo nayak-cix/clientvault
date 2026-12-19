@@ -61,6 +61,39 @@ const plans = [
   },
 ];
 
+const comparisonRows = [
+  {
+    dimension: 'Deployment model',
+    pilot: 'Locally runnable in firm environment',
+    rollout: 'Firm-designated deployment environment',
+    assessment: 'Environment & infrastructure scoped',
+  },
+  {
+    dimension: 'Portfolio coverage',
+    pilot: 'Agreed evaluation client subset',
+    rollout: 'Portfolio-wide multi-entity visibility',
+    assessment: 'Data volume & entity sizing reviewed',
+  },
+  {
+    dimension: 'Approval & RBAC',
+    pilot: 'Tenant isolation, RBAC & audit log',
+    rollout: 'Configurable preparer, reviewer & partner gates',
+    assessment: 'Security & governance policy alignment',
+  },
+  {
+    dimension: 'Reconciliation sources',
+    pilot: 'Selected source feeds in scope',
+    rollout: 'Full cross-system close coverage',
+    assessment: 'Source formats & integration mapped',
+  },
+  {
+    dimension: 'Commercial terms',
+    pilot: 'Agreed prior to pilot start',
+    rollout: 'Custom quote by firm size & coverage',
+    assessment: 'Confirmed after technical review',
+  },
+];
+
 const scopeDrivers = [
   {
     index: '01',
@@ -112,14 +145,37 @@ export default function Pricing() {
     <div className={styles.pricingPage}>
       {/* SECTION 01 — EDITORIAL PRICING MATRIX */}
       <section className={styles.heroBand}>
-        <div className="page-width">
+        <div className={styles.heroGlow} aria-hidden="true" />
+        <div className={`page-width ${styles.heroInner}`}>
           <div className={styles.heroHeader}>
-            <h1>
-              Clear scope. <span>Practical adoption.</span>
-            </h1>
+            <div>
+              <div className="cv-eyebrow">
+                <span className="cv-eyebrow-dot" />
+                <span>Commercial Scope</span>
+              </div>
+              <h1>
+                Clear scope.
+                <span>Practical adoption.</span>
+              </h1>
+            </div>
             <p>
               No publicly fixed pricing. Commercial terms reflect your firm’s workflow coverage, client portfolio size, and deployment model.
             </p>
+          </div>
+
+          <div className={styles.cadenceBar} aria-label="Adoption sequence">
+            <div className={styles.cadenceStep}>
+              <span>01</span>
+              <strong>Technical &amp; workflow assessment</strong>
+            </div>
+            <div className={styles.cadenceStep}>
+              <span>02</span>
+              <strong>Scoped local pilot evaluation</strong>
+            </div>
+            <div className={styles.cadenceStep}>
+              <span>03</span>
+              <strong>Firm-wide close coordination</strong>
+            </div>
           </div>
 
           <div className={styles.tierMatrix}>
@@ -163,7 +219,48 @@ export default function Pricing() {
         </div>
       </section>
 
-      {/* SECTION 02 — SCOPE DRIVERS & COMMERCIAL FAQ */}
+      {/* SECTION 02 — STRUCTURED COMPARISON MATRIX */}
+      <section className={styles.compareBand}>
+        <div className="page-width">
+          <Reveal>
+            <div className={styles.compareHead}>
+              <div className="cv-eyebrow">
+                <span className="cv-eyebrow-dot" />
+                <span>Scope Comparison</span>
+              </div>
+              <h2>Engagement model comparison</h2>
+              <p>
+                Every engagement preserves firm-controlled governance, tenant isolation, and unmodified external accounting ledgers.
+              </p>
+            </div>
+
+            <div className={styles.tableScroll}>
+              <table className={styles.compareTable}>
+                <thead>
+                  <tr>
+                    <th scope="col">Dimension</th>
+                    <th scope="col">Pilot Evaluation</th>
+                    <th scope="col">Firm-wide Rollout</th>
+                    <th scope="col">Deployment Assessment</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {comparisonRows.map((row) => (
+                    <tr key={row.dimension}>
+                      <td>{row.dimension}</td>
+                      <td>{row.pilot}</td>
+                      <td>{row.rollout}</td>
+                      <td>{row.assessment}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </Reveal>
+        </div>
+      </section>
+
+      {/* SECTION 03 — SCOPE DRIVERS & COMMERCIAL FAQ */}
       <section id="scope-faq" className={styles.scopeBand}>
         <div className="page-width">
           <Reveal>

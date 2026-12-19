@@ -141,6 +141,36 @@ class AppSettings(BaseSettings):
     ai_reconciliation_fuzzy_enabled: bool = True
     ai_reconciliation_fuzzy_threshold: float = Field(default=0.72, ge=0.0, le=1.0)
 
+    # Phase 1 RAG & Embedding Architecture
+    embedding_provider: Literal["deterministic_hash", "ollama", "openai_compatible"] = "deterministic_hash"
+    embedding_model: str = Field(default="hash-256-v1", min_length=1, max_length=128)
+    embedding_dimensions: int = Field(default=256, ge=32, le=4096)
+    rag_chunk_size_chars: int = Field(default=1200, ge=200, le=8000)
+    rag_chunk_overlap_chars: int = Field(default=200, ge=0, le=2000)
+    rag_rrf_k: int = Field(default=60, ge=1, le=500)
+    rag_min_confidence_score: float = Field(default=0.15, ge=0.0, le=1.0)
+    rag_top_k_default: int = Field(default=8, ge=1, le=50)
+    rag_max_dense_candidates: int = Field(default=2000, ge=50, le=20000)
+    rag_abac_strict_client_grants: bool = False
+
+    # Phase 4 LLM Evaluation & Observability
+    ai_model_pricing_usd: dict[str, dict[str, float]] = Field(
+        default_factory=lambda: {
+            "gpt-4o-mini": {"input_per_1m": 0.15, "output_per_1m": 0.60},
+            "gpt-4o": {"input_per_1m": 2.50, "output_per_1m": 10.00},
+            "claude-3-5-sonnet": {"input_per_1m": 3.00, "output_per_1m": 15.00},
+            "claude-3-5-haiku": {"input_per_1m": 0.80, "output_per_1m": 4.00},
+            "ollama": {"input_per_1m": 0.0, "output_per_1m": 0.0},
+            "deterministic_fallback": {"input_per_1m": 0.0, "output_per_1m": 0.0},
+            "hash-256-v1": {"input_per_1m": 0.0, "output_per_1m": 0.0},
+        }
+    )
+    eval_default_regression_tolerance: float = Field(default=0.05, ge=0.0, le=1.0)
+    eval_min_pass_rate: float = Field(default=0.80, ge=0.0, le=1.0)
+    eval_max_hallucination_rate: float = Field(default=0.05, ge=0.0, le=1.0)
+    eval_evaluator_version: str = Field(default="eval-v1.0.0", min_length=1, max_length=64)
+    trace_retention_max_metadata_chars: int = Field(default=4096, ge=256, le=32768)
+
     # Phase 3 IAM: Argon2id, Sessions, MFA, and Abuse Protection
     argon2_time_cost: int = Field(default=3, ge=1, le=20)
     argon2_memory_cost_kib: int = Field(default=65536, ge=16384, le=1_048_576)
@@ -160,6 +190,9 @@ class AppSettings(BaseSettings):
 
     mfa_issuer_name: str = Field(default="ClientVault", min_length=1, max_length=64)
     mfa_encryption_key: SecretStr | None = None
+    document_encryption_key: SecretStr | None = None
+    document_encryption_keys: dict[str, str] = Field(default_factory=dict)
+    backup_encryption_key: SecretStr | None = None
 
     auth_rate_limit_window_seconds: int = Field(default=300, ge=30, le=3600)
     login_max_attempts_per_ip: int = Field(default=20, ge=3, le=500)
@@ -260,6 +293,7 @@ class AppSettings(BaseSettings):
         if (
             self.ai_provider in _EXTERNAL_AI_PROVIDERS
             or self.ai_fallback_provider in _EXTERNAL_AI_PROVIDERS
+            or self.embedding_provider in _EXTERNAL_AI_PROVIDERS
         ) and not self.ai_allow_external_provider:
             raise ValueError(
                 "CLIENTVAULT_AI_ALLOW_EXTERNAL_PROVIDER=true is required for external AI providers"
@@ -301,6 +335,35 @@ class AppSettings(BaseSettings):
             ) or len(self.mfa_encryption_key.get_secret_value().strip()) < 32:
                 raise ValueError(
                     "Non-placeholder CLIENTVAULT_MFA_ENCRYPTION_KEY (>=32 chars) is required in staging/production"
+                )
+            if self.document_encryption_key is not None:
+                doc_key_val = self.document_encryption_key.get_secret_value().strip()
+                if _has_placeholder(doc_key_val) or len(doc_key_val) < 32:
+                    raise ValueError(
+                        "CLIENTVAULT_DOCUMENT_ENCRYPTION_KEY must be >=32 non-placeholder chars in staging/production"
+                    )
+            for rot_kid, rot_mat in self.document_encryption_keys.items():
+                if not rot_kid or _has_placeholder(rot_mat) or len(rot_mat.strip()) < 32:
+                    raise ValueError(
+                        f"Retired document encryption key '{rot_kid}' must be >=32 non-placeholder chars"
+                    )
+            if self.backup_encryption_key is not None:
+                bkp_val = self.backup_encryption_key.get_secret_value().strip()
+                if _has_placeholder(bkp_val) or len(bkp_val) < 32:
+                    raise ValueError(
+                        "CLIENTVAULT_BACKUP_ENCRYPTION_KEY must be >=32 non-placeholder chars in staging/production"
+                    )
+            if self.redis_url is not None and _has_placeholder(
+                self.redis_url.get_secret_value()
+            ):
+                raise ValueError(
+                    "Placeholder credentials are forbidden in staging/production redis_url"
+                )
+            if self.migrator_database_url is not None and _has_placeholder(
+                self.migrator_database_url.get_secret_value()
+            ):
+                raise ValueError(
+                    "Placeholder credentials are forbidden in staging/production migrator_database_url"
                 )
             if self.rate_limit_require_redis_in_prod and self.redis_url is None:
                 raise ValueError(

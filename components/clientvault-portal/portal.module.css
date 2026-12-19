@@ -1882,3 +1882,226 @@
     padding: 26px 20px;
   }
 }
+
+/* ==========================================================================
+   PHASE 5 AI INTELLIGENCE, GOVERNANCE & OBSERVABILITY PANELS
+   ========================================================================== */
+.aiSectionStack {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+
+.aiSplitGrid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr);
+  gap: 16px;
+  align-items: start;
+}
+
+.aiCard {
+  background: var(--cv-white);
+  border: 1px solid var(--cv-border);
+  border-radius: var(--cv-radius-md);
+  padding: 18px 20px;
+}
+
+.aiCardHeader {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 14px;
+}
+
+.aiCardHeader h3 {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--cv-ink);
+}
+
+.aiCardHeader p {
+  margin: 3px 0 0;
+  font-size: 12.5px;
+  color: var(--cv-ink-muted);
+}
+
+.aiFormGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(175px, 1fr));
+  gap: 10px 12px;
+  margin-bottom: 12px;
+}
+
+.aiField {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--cv-ink-secondary);
+}
+
+.aiField input,
+.aiField select,
+.aiField textarea {
+  width: 100%;
+  border: 1px solid var(--cv-border-strong);
+  border-radius: var(--cv-radius-xs);
+  background: var(--cv-white);
+  padding: 7px 10px;
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 400;
+  color: var(--cv-ink);
+}
+
+.aiField textarea {
+  min-height: 76px;
+  resize: vertical;
+}
+
+.aiTabsRow {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  border-bottom: 1px solid var(--cv-border);
+  padding-bottom: 10px;
+  margin-bottom: 14px;
+}
+
+.aiTabBtn,
+.aiTabBtnActive {
+  border: 1px solid var(--cv-border);
+  background: var(--cv-ivory);
+  color: var(--cv-ink-secondary);
+  border-radius: var(--cv-radius-pill);
+  padding: 5px 12px;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.aiTabBtnActive {
+  background: var(--cv-graphite);
+  border-color: var(--cv-graphite);
+  color: var(--cv-white);
+}
+
+.aiBannerError,
+.aiBannerWarn,
+.aiBannerOk {
+  padding: 10px 14px;
+  border-radius: var(--cv-radius-sm);
+  font-size: 12.5px;
+  line-height: 1.45;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.aiBannerError {
+  border: 1px solid rgba(140, 45, 39, 0.28);
+  background: var(--cv-danger-bg);
+  color: var(--cv-danger-fg);
+}
+
+.aiBannerWarn {
+  border: 1px solid rgba(160, 108, 20, 0.3);
+  background: rgba(160, 108, 20, 0.08);
+  color: #6f4b0c;
+}
+
+.aiBannerOk {
+  border: 1px solid rgba(35, 98, 63, 0.25);
+  background: rgba(35, 98, 63, 0.08);
+  color: #1f5c3a;
+}
+
+.aiFactBox {
+  border-left: 3px solid #245f3e;
+  background: var(--cv-ivory);
+  padding: 10px 12px;
+  border-radius: 0 var(--cv-radius-xs) var(--cv-radius-xs) 0;
+  margin-bottom: 10px;
+}
+
+.aiHypothesisBox {
+  border-left: 3px solid var(--cv-violet-fg);
+  background: rgba(101, 79, 155, 0.06);
+  padding: 10px 12px;
+  border-radius: 0 var(--cv-radius-xs) var(--cv-radius-xs) 0;
+  margin-bottom: 10px;
+}
+
+.aiListCompact {
+  margin: 6px 0 0;
+  padding-left: 18px;
+  font-size: 12.5px;
+  line-height: 1.55;
+  color: var(--cv-ink);
+}
+
+.aiCitationCard {
+  border: 1px solid var(--cv-border);
+  background: var(--cv-ivory);
+  border-radius: var(--cv-radius-xs);
+  padding: 10px 12px;
+  margin-bottom: 8px;
+}
+
+.aiCitationHead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 4px;
+  font-size: 12px;
+}
+
+.aiMono {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 11.5px;
+}
+
+.aiCodeBox {
+  background: var(--cv-ivory);
+  border: 1px solid var(--cv-border);
+  border-radius: var(--cv-radius-xs);
+  padding: 10px 12px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 11.5px;
+  line-height: 1.45;
+  overflow-x: auto;
+  max-height: 220px;
+  margin: 6px 0 0;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.aiInlineActions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.aiPaginationBar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding-top: 12px;
+  margin-top: 10px;
+  border-top: 1px solid var(--cv-border);
+  font-size: 12px;
+  color: var(--cv-ink-muted);
+}
+
+@media (max-width: 1080px) {
+  .aiSplitGrid {
+    grid-template-columns: 1fr;
+  }
+}

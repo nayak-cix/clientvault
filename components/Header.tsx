@@ -5,7 +5,7 @@ import { usePathname } from 'next/navigation';
 import { useEffect, useRef, useState } from 'react';
 import ClientVaultLogo from './ClientVaultLogo';
 
-type MenuCategoryId = 'platform' | 'resources' | 'company';
+type MenuCategoryId = 'platform' | 'workflow' | 'company';
 
 interface MenuItem {
   label: string;
@@ -24,21 +24,21 @@ const menuCategories: MenuCategory[] = [
   {
     id: 'platform',
     label: 'Platform',
-    summary: 'Three connected workspaces for month-end close control.',
+    summary: 'Connected workspaces for cross-system reconciliation and close control.',
     items: [
       {
-        label: 'Financial Reconciliation',
-        description: 'Cross-system matching across ledgers, bank feeds, AP & settlements.',
+        label: 'Cross-System Reconciliation',
+        description: 'Match general ledgers, bank statements, AP bills & settlements.',
         href: '/capabilities#reconciliation',
       },
       {
-        label: 'Exception Investigation',
+        label: 'Exception Intelligence',
         description: 'Grouped discrepancies with linked invoices, remittances & root cause.',
         href: '/capabilities#exceptions',
       },
       {
-        label: 'Financial Close Governance',
-        description: 'Readiness dependencies, partner approval gates & audit history.',
+        label: 'Close Readiness Governance',
+        description: 'Dependency checks, reviewer routing & partner sign-off gates.',
         href: '/capabilities#close-readiness',
       },
       {
@@ -49,23 +49,28 @@ const menuCategories: MenuCategory[] = [
     ],
   },
   {
-    id: 'resources',
-    label: 'Resources',
-    summary: 'Workflow architecture, platform scope, and firm evaluation.',
+    id: 'workflow',
+    label: 'Workflow',
+    summary: 'How source records move through intake, verification, and sign-off.',
     items: [
       {
-        label: 'How It Works',
-        description: 'Four-stage intake, comparison, investigation, and sign-off workflow.',
+        label: 'Four-Stage Close Workflow',
+        description: 'Walk through intake, matching, exception grouping & partner sign-off.',
         href: '/how-it-works',
       },
       {
-        label: 'Capabilities',
-        description: 'Complete overview of reconciliation, exceptions, and close control.',
+        label: 'All Capabilities',
+        description: 'Inspect the complete interactive reconciliation & audit environment.',
         href: '/capabilities',
       },
       {
-        label: 'Contact',
-        description: 'Arrange a product walkthrough or discuss pilot requirements.',
+        label: 'Security & Control Layers',
+        description: 'Source provenance, dual-actor duties, RLS isolation & immutable logs.',
+        href: '/#trust',
+      },
+      {
+        label: 'Request a Walkthrough',
+        description: 'Arrange a technical session around your close calendar.',
         href: '/contact',
       },
     ],
@@ -73,15 +78,15 @@ const menuCategories: MenuCategory[] = [
   {
     id: 'company',
     label: 'Company',
-    summary: 'Adoption model, deployment governance, and firm access.',
+    summary: 'Commercial scope, pilot evaluation, and authorised firm access.',
     items: [
       {
-        label: 'Overview',
-        description: 'ClientVault positioning, security layers, and firm-hosted approach.',
+        label: 'Platform Overview',
+        description: 'ClientVault architecture, advisory AI boundaries, and firm control.',
         href: '/',
       },
       {
-        label: 'Pricing',
+        label: 'Pricing & Scope',
         description: 'Pilot evaluation, firm-wide rollout, and deployment assessment.',
         href: '/pricing',
       },
@@ -91,8 +96,8 @@ const menuCategories: MenuCategory[] = [
         href: '/firm-access',
       },
       {
-        label: 'Contact',
-        description: 'Speak with the ClientVault team about commercial scope.',
+        label: 'Contact & FAQs',
+        description: 'Speak with the ClientVault team or review operational FAQs.',
         href: '/contact',
       },
     ],
@@ -110,7 +115,7 @@ function CategoryIcon({ id }: { id: MenuCategoryId }) {
       </svg>
     );
   }
-  if (id === 'resources') {
+  if (id === 'workflow') {
     return (
       <svg width="15" height="15" viewBox="0 0 24 24" fill="none" aria-hidden="true">
         <path d="M4 6h16M4 12h10M4 18h14" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" />
@@ -276,8 +281,8 @@ export default function Header() {
 
   const isCategoryRouteActive = (id: MenuCategoryId) => {
     if (id === 'platform') return pathname === '/capabilities';
-    if (id === 'resources') return pathname === '/how-it-works' || pathname === '/contact';
-    return pathname === '/';
+    if (id === 'workflow') return pathname === '/how-it-works';
+    return pathname === '/contact';
   };
 
   return (
@@ -292,77 +297,107 @@ export default function Header() {
           onMouseLeave={scheduleClose}
           onMouseEnter={clearCloseTimer}
         >
-          <div className="nav-capsule">
-            <Link
-              className="wordmark"
-              href="/"
-              aria-label="ClientVault home"
-              onClick={() => setActiveMenu(null)}
-            >
-              <ClientVaultLogo tone="light" size={28} />
-            </Link>
+          <div className="nav-bar-group">
+            <div className="nav-capsule-main">
+              <Link
+                className="wordmark"
+                href="/"
+                aria-label="ClientVault home"
+                onClick={() => setActiveMenu(null)}
+              >
+                <ClientVaultLogo tone="light" size={28} />
+              </Link>
 
-            <nav className="main-nav" aria-label="Main navigation">
-              {menuCategories.map((cat) => {
-                const isOpen = activeMenu === cat.id;
-                const isRouteActive = isCategoryRouteActive(cat.id);
+              <nav className="main-nav" aria-label="Main navigation">
+                {menuCategories.slice(0, 2).map((cat) => {
+                  const isOpen = activeMenu === cat.id;
+                  const isRouteActive = isCategoryRouteActive(cat.id);
 
-                return (
-                  <button
-                    key={cat.id}
-                    type="button"
-                    className={`nav-trigger${isOpen ? ' is-open' : ''}${
-                      isRouteActive ? ' active' : ''
-                    }`}
-                    aria-expanded={isOpen}
-                    aria-controls="desktop-mega-menu"
-                    onClick={() => handleTriggerClick(cat.id)}
-                    onMouseEnter={() => handleTriggerEnter(cat.id)}
-                  >
-                    <span>{cat.label}</span>
-                    <svg
-                      className={`nav-chevron${isOpen ? ' is-open' : ''}`}
-                      width="13"
-                      height="13"
-                      viewBox="0 0 24 24"
-                      fill="none"
-                      stroke="currentColor"
-                      strokeWidth="2"
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                      aria-hidden="true"
+                  return (
+                    <button
+                      key={cat.id}
+                      type="button"
+                      className={`nav-trigger${isOpen ? ' is-open' : ''}${
+                        isRouteActive ? ' active' : ''
+                      }`}
+                      aria-expanded={isOpen}
+                      aria-controls="desktop-mega-menu"
+                      onClick={() => handleTriggerClick(cat.id)}
+                      onMouseEnter={() => handleTriggerEnter(cat.id)}
                     >
-                      <path d="m6 9 6 6 6-6" />
-                    </svg>
-                  </button>
-                );
-              })}
+                      <span>{cat.label}</span>
+                      <svg
+                        className={`nav-chevron${isOpen ? ' is-open' : ''}`}
+                        width="13"
+                        height="13"
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        strokeWidth="2"
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                        aria-hidden="true"
+                      >
+                        <path d="m6 9 6 6 6-6" />
+                      </svg>
+                    </button>
+                  );
+                })}
 
-              <Link
-                href="/pricing"
-                className={pathname === '/pricing' ? 'nav-link active' : 'nav-link'}
-                onMouseEnter={clearCloseTimer}
-                onClick={() => setActiveMenu(null)}
-              >
-                Pricing
-              </Link>
-            </nav>
+                <Link
+                  href="/capabilities"
+                  className={pathname === '/capabilities' ? 'nav-link active' : 'nav-link'}
+                  onMouseEnter={clearCloseTimer}
+                  onClick={() => setActiveMenu(null)}
+                >
+                  Capabilities
+                </Link>
 
-            <div className="header-actions">
-              <Link
-                className="firm-access-link"
-                href="/firm-access"
-                onClick={() => setActiveMenu(null)}
-              >
-                Firm access
-              </Link>
-              <Link
-                className="nav-cta"
-                href="/contact"
-                onClick={() => setActiveMenu(null)}
-              >
-                Request pilot
-              </Link>
+                <Link
+                  href="/how-it-works"
+                  className={pathname === '/how-it-works' ? 'nav-link active' : 'nav-link'}
+                  onMouseEnter={clearCloseTimer}
+                  onClick={() => setActiveMenu(null)}
+                >
+                  How It Works
+                </Link>
+
+                <Link
+                  href="/pricing"
+                  className={pathname === '/pricing' ? 'nav-link active' : 'nav-link'}
+                  onMouseEnter={clearCloseTimer}
+                  onClick={() => setActiveMenu(null)}
+                >
+                  Pricing
+                </Link>
+
+                <button
+                  type="button"
+                  className={`nav-trigger${activeMenu === 'company' ? ' is-open' : ''}${
+                    isCategoryRouteActive('company') ? ' active' : ''
+                  }`}
+                  aria-expanded={activeMenu === 'company'}
+                  aria-controls="desktop-mega-menu"
+                  onClick={() => handleTriggerClick('company')}
+                  onMouseEnter={() => handleTriggerEnter('company')}
+                >
+                  <span>Company</span>
+                  <svg
+                    className={`nav-chevron${activeMenu === 'company' ? ' is-open' : ''}`}
+                    width="13"
+                    height="13"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="2"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    aria-hidden="true"
+                  >
+                    <path d="m6 9 6 6 6-6" />
+                  </svg>
+                </button>
+              </nav>
 
               <button
                 type="button"
@@ -384,6 +419,25 @@ export default function Header() {
                   <span />
                 </span>
               </button>
+            </div>
+
+            <div className="nav-capsule-bridge" aria-hidden="true" />
+
+            <div className="nav-capsule-actions">
+              <Link
+                className="firm-access-link"
+                href="/firm-access"
+                onClick={() => setActiveMenu(null)}
+              >
+                Firm access
+              </Link>
+              <Link
+                className="nav-cta"
+                href="/contact"
+                onClick={() => setActiveMenu(null)}
+              >
+                Request pilot
+              </Link>
             </div>
           </div>
 
@@ -550,6 +604,13 @@ export default function Header() {
                   onClick={() => setMobileOpen(false)}
                 >
                   Pricing
+                </Link>
+                <Link
+                  href="/contact"
+                  className="mobile-standalone-link"
+                  onClick={() => setMobileOpen(false)}
+                >
+                  Contact
                 </Link>
                 <Link
                   href="/firm-access"

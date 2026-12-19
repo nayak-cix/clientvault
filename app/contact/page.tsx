@@ -4,6 +4,24 @@ import Link from 'next/link';
 import { FormEvent, KeyboardEvent, useRef, useState } from 'react';
 import styles from './contact-faq.module.css';
 
+const scopingSteps = [
+  {
+    step: '01',
+    title: 'Walkthrough of your close calendar',
+    detail: 'Review how your team handles bank feeds, AP bills, and month-end exceptions.',
+  },
+  {
+    step: '02',
+    title: 'Defined pilot portfolio & scope',
+    detail: 'Agree on selected client entities, data sources, and evaluation criteria.',
+  },
+  {
+    step: '03',
+    title: 'Local environment assessment',
+    detail: 'Confirm firm-hosted deployment requirements before moving sensitive records.',
+  },
+];
+
 const faqs = [
   {
     id: 'what-clientvault-does',
@@ -140,47 +158,60 @@ export default function Contact() {
   }
 
   return (
-    <>
-      <section className="cv-page-hero">
-        <div className="page-width">
-          <h1>
-            Start a <span>conversation.</span>
-          </h1>
-          <p className="cv-page-hero-lede">
-            Tell us how your firm manages monthly close and reconciliations so we can scope a controlled evaluation.
-          </p>
-        </div>
-      </section>
-
-      <section className="cv-page-band-stone">
-        <div className="page-width cv-contact-grid">
-          <div className="cv-contact-info">
-            <h2>Discuss your operating requirements.</h2>
-            <p>
-              For product walkthroughs, pilot scope, and deployment requirements.
+    <div className={styles.contactPage}>
+      {/* SECTION 01 — CONVERSION-FOCUSED SPLIT-SCREEN STAGE */}
+      <section className={styles.heroSplitBand}>
+        <div className={styles.heroGlow} aria-hidden="true" />
+        <div className={`page-width ${styles.contactGrid}`}>
+          <div>
+            <div className="cv-eyebrow">
+              <span className="cv-eyebrow-dot" />
+              <span>Contact &amp; Pilot Scoping</span>
+            </div>
+            <h1 className={styles.contactTitle}>
+              Start a
+              <span>conversation.</span>
+            </h1>
+            <p className={styles.contactLede}>
+              Tell us how your firm manages monthly close and reconciliations so we can arrange a walkthrough and scope a controlled evaluation.
             </p>
 
-            <div className="cv-contact-meta-list">
-              <div className="cv-contact-meta-item">
+            <div className={styles.scopingList} aria-label="Pilot scoping process">
+              {scopingSteps.map((item) => (
+                <div key={item.step} className={styles.scopingItem}>
+                  <span className={styles.scopingNum}>{item.step}</span>
+                  <div>
+                    <strong>{item.title}</strong>
+                    <p>{item.detail}</p>
+                  </div>
+                </div>
+              ))}
+            </div>
+
+            <div className={styles.contactMetaBox}>
+              <div className={styles.contactMetaRow}>
                 <span>GENERAL ENQUIRIES</span>
                 <a href="mailto:hello@clientvault.example">hello@clientvault.example</a>
               </div>
-              <div className="cv-contact-meta-item">
+              <div className={styles.contactMetaRow}>
                 <span>RESPONSE PROCESS</span>
                 <p>Enquiries are reviewed directly by the ClientVault team.</p>
               </div>
             </div>
 
-            <p className="cv-contact-privacy">
+            <p className={styles.privacyNote}>
               Do not submit bank statements, client records, or credentials through this form.
             </p>
           </div>
 
-          <form className="cv-form-card" onSubmit={submit} noValidate>
-            <h3 className="cv-form-title">Product &amp; pilot enquiry</h3>
+          <form className={styles.formCard} onSubmit={submit} noValidate>
+            <div className={styles.formHead}>
+              <h2 className={styles.formTitle}>Product &amp; pilot enquiry</h2>
+              <span className="cv-pill cv-pill-teal">Direct mail draft</span>
+            </div>
 
-            <div className="cv-form-grid">
-              <label className="cv-field-group">
+            <div className={styles.formGrid}>
+              <label className={styles.fieldGroup}>
                 <span>Your name</span>
                 <input
                   className="cv-input"
@@ -191,7 +222,7 @@ export default function Contact() {
                 />
               </label>
 
-              <label className="cv-field-group">
+              <label className={styles.fieldGroup}>
                 <span>Firm name</span>
                 <input
                   className="cv-input"
@@ -203,8 +234,8 @@ export default function Contact() {
               </label>
             </div>
 
-            <div className="cv-form-grid">
-              <label className="cv-field-group">
+            <div className={styles.formGrid}>
+              <label className={styles.fieldGroup}>
                 <span>Business email</span>
                 <input
                   className="cv-input"
@@ -216,7 +247,7 @@ export default function Contact() {
                 />
               </label>
 
-              <label className="cv-field-group">
+              <label className={styles.fieldGroup}>
                 <span>Approximate client portfolio</span>
                 <select
                   className="cv-select"
@@ -234,7 +265,7 @@ export default function Contact() {
               </label>
             </div>
 
-            <label className="cv-field-group">
+            <label className={styles.fieldGroup}>
               <span>What would you like to discuss?</span>
               <textarea
                 className="cv-textarea"
@@ -247,12 +278,12 @@ export default function Contact() {
             </label>
 
             {formError && (
-              <p className="cv-form-error" role="alert">
+              <p className={styles.formError} role="alert">
                 {formError}
               </p>
             )}
 
-            <div className="cv-form-actions">
+            <div className={styles.formActions}>
               <button type="submit" className="cv-btn cv-btn-primary">
                 Prepare enquiry <span aria-hidden="true">→</span>
               </button>
@@ -262,23 +293,33 @@ export default function Contact() {
             </div>
 
             {submitted && (
-              <p className="cv-form-success" role="status">
+              <p className={styles.formSuccess} role="status">
                 Your email application should open with the enquiry details. Review the message and send it to complete your enquiry.
               </p>
             )}
 
-            <p className="cv-form-note">
+            <p className={styles.formNote}>
               Submitting this form opens your email application. No information is transmitted to a ClientVault server by this form.
             </p>
           </form>
         </div>
       </section>
 
+      {/* SECTION 02 — FREQUENTLY ASKED QUESTIONS */}
       <section className={styles.faqSection} aria-labelledby="contact-faqs-heading">
         <div className={`page-width ${styles.faqGrid}`}>
-          <h2 id="contact-faqs-heading" className={styles.faqHeading}>
-            Frequently asked questions
-          </h2>
+          <div>
+            <div className="cv-eyebrow">
+              <span className="cv-eyebrow-dot" />
+              <span>Operational Clarity</span>
+            </div>
+            <h2 id="contact-faqs-heading" className={styles.faqHeading}>
+              Frequently asked questions
+            </h2>
+            <p className={styles.faqSub}>
+              Answers on reconciliation workflows, advisory AI boundaries, local evaluation, and audit logs.
+            </p>
+          </div>
 
           <div>
             <div className={styles.faqList}>
@@ -341,6 +382,6 @@ export default function Contact() {
           </div>
         </div>
       </section>
-    </>
+    </div>
   );
 }

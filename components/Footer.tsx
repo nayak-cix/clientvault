@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { ClientVaultSignature } from './ClientVaultLogo';
+import { ClientVaultMark, ClientVaultSignature } from './ClientVaultLogo';
 
 export default function Footer() {
   const pathname = usePathname();
@@ -13,52 +13,67 @@ export default function Footer() {
 
   return (
     <footer className="site-footer">
-      {/* Subtle oversized architectural contour lines in background */}
+      <div className="footer-horizon-glow" aria-hidden="true" />
+
       <svg
         className="footer-contour-art"
-        viewBox="0 0 1440 620"
+        viewBox="0 0 1440 540"
         fill="none"
         preserveAspectRatio="xMidYMid slice"
         aria-hidden="true"
       >
         <path
-          d="M-120 420 C 220 140, 560 540, 960 220 C 1220 10, 1420 160, 1580 80"
+          d="M-120 320 C 260 60, 620 420, 1020 140 C 1260 -20, 1440 120, 1580 50"
           stroke="currentColor"
           strokeWidth="1.2"
         />
-        <path
-          d="M-80 510 C 310 210, 650 580, 1080 280 C 1310 120, 1450 220, 1580 170"
-          stroke="currentColor"
-          strokeWidth="1"
-        />
-        <circle cx="1140" cy="240" r="340" stroke="currentColor" strokeWidth="1" />
-        <circle cx="1140" cy="240" r="460" stroke="currentColor" strokeWidth="0.85" />
+        <circle cx="1160" cy="180" r="320" stroke="currentColor" strokeWidth="1" />
+        <circle cx="1160" cy="180" r="440" stroke="currentColor" strokeWidth="0.85" />
       </svg>
 
-      {/* Soft restrained bottom gradient illumination (peach, muted rose, lavender) */}
-      <div className="footer-glow" aria-hidden="true" />
-
-      <div className="page-width footer-inner">
-        <div className="footer-columns">
-          <div className="footer-col">
-            <h3>Explore</h3>
-            <Link href="/">About</Link>
-            <Link href="/capabilities">Capabilities</Link>
-            <Link href="/how-it-works">How It Works</Link>
-            <Link href="/pricing">Pricing</Link>
+      <div className="footer-card-shell">
+        <div className="footer-top-grid">
+          <div className="footer-brand-col">
+            <Link href="/" aria-label="ClientVault home">
+              <ClientVaultMark tone="light" size={34} />
+            </Link>
+            <p className="footer-brand-note">
+              Financial close, cross-system reconciliation, and exception intelligence for accounting firms.
+            </p>
           </div>
 
-          <div className="footer-col">
-            <h3>Connect</h3>
-            <Link href="/contact">Request a pilot</Link>
-            <Link href="/firm-access">Firm access</Link>
-            <a href="mailto:hello@clientvault.example">Email ClientVault</a>
-          </div>
+          <div className="footer-columns">
+            <div className="footer-col">
+              <h3>Platform</h3>
+              <Link href="/capabilities#reconciliation">Reconciliation</Link>
+              <Link href="/capabilities#exceptions">Exception Intelligence</Link>
+              <Link href="/capabilities#close-readiness">Close Governance</Link>
+              <Link href="/firm-access?mode=demo">Interactive Demo</Link>
+            </div>
 
-          <div className="footer-col">
-            <h3>Contact</h3>
-            <Link href="/contact">Reach out</Link>
-            <a href="mailto:hello@clientvault.example">hello@clientvault.example</a>
+            <div className="footer-col">
+              <h3>Workflow</h3>
+              <Link href="/how-it-works">How It Works</Link>
+              <Link href="/how-it-works#intake">Source Intake</Link>
+              <Link href="/how-it-works#reconciliation-investigation">Comparison &amp; Lineage</Link>
+              <Link href="/how-it-works#close-approval">Authorised Sign-off</Link>
+            </div>
+
+            <div className="footer-col">
+              <h3>Resources</h3>
+              <Link href="/">Overview</Link>
+              <Link href="/capabilities">Capabilities</Link>
+              <Link href="/pricing">Pricing &amp; Scope</Link>
+              <Link href="/contact#contact-faqs-heading">FAQs</Link>
+            </div>
+
+            <div className="footer-col">
+              <h3>Connect</h3>
+              <Link href="/contact">Request a Pilot</Link>
+              <Link href="/firm-access">Firm Access</Link>
+              <Link href="/#trust">Security Architecture</Link>
+              <a href="mailto:hello@clientvault.example">hello@clientvault.example</a>
+            </div>
           </div>
         </div>
 

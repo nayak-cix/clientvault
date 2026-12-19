@@ -23,6 +23,7 @@ from app.schemas.reconciliations import (
     ReconciliationRunStatusRequest,
 )
 from app.security.audit import AuditService
+from app.services._fx_governance import assert_client_abac, should_enforce_client_abac
 from app.services.auth_service import AuthContext
 from app.services.authorization_service import AuthorizationService
 
@@ -84,6 +85,7 @@ class ReconciliationService:
                 client = ClientRepository(ts, firm_id).get_by_id(payload.client_id)
                 if client is None or client.status in ("archived", "inactive"):
                     raise ConflictError("Client is missing, inactive, or archived")
+                assert_client_abac(ts, ctx, firm_id, client.id, require_write=True)
 
                 period = PeriodRepository(ts, firm_id).get_by_id(payload.period_id)
                 if period is None or period.client_id != payload.client_id:
@@ -144,6 +146,7 @@ class ReconciliationService:
             run = ReconciliationRepository(ts, firm_id).get_run_by_id(run_id)
             if run is None:
                 raise NotFoundError("Reconciliation run was not found")
+            assert_client_abac(ts, ctx, firm_id, run.client_id, require_write=False)
             return ReconciliationRunResponse.model_validate(run)
 
     def list_runs(
@@ -163,6 +166,9 @@ class ReconciliationService:
         assert firm_id is not None
 
         with tenant_session(self._session_factory, firm_id) as ts:
+            enforce_abac = should_enforce_client_abac(ts, ctx, firm_id)
+            if client_id is not None:
+                assert_client_abac(ts, ctx, firm_id, client_id, require_write=False)
             items, total = ReconciliationRepository(ts, firm_id).list_runs_paginated(
                 offset=offset,
                 limit=limit,
@@ -171,6 +177,8 @@ class ReconciliationService:
                 run_status=run_status,
                 sort_by=sort_by,
                 sort_order=sort_order,
+                enforce_client_grants=enforce_abac,
+                actor_membership_id=ctx.active_membership_id,
             )
             return [ReconciliationRunResponse.model_validate(r) for r in items], total
 
@@ -190,6 +198,7 @@ class ReconciliationService:
             run = repo.get_run_by_id(run_id, for_update=True)
             if run is None:
                 raise NotFoundError("Reconciliation run was not found")
+            assert_client_abac(ts, ctx, firm_id, run.client_id, require_write=True)
             if run.version != payload.version:
                 raise ConflictError("Reconciliation run version conflict")
 
@@ -247,6 +256,7 @@ class ReconciliationService:
             run = repo.get_run_by_id(run_id, for_update=True)
             if run is None:
                 raise NotFoundError("Reconciliation run was not found")
+            assert_client_abac(ts, ctx, firm_id, run.client_id, require_write=True)
             if run.run_status in ("completed", "failed"):
                 raise ConflictError("Cannot add matches to a finalized reconciliation run")
             if payload.currency != run.currency:
@@ -322,5 +332,6 @@ class ReconciliationService:
             run = repo.get_run_by_id(run_id)
             if run is None:
                 raise NotFoundError("Reconciliation run was not found")
+            assert_client_abac(ts, ctx, firm_id, run.client_id, require_write=False)
             matches = repo.list_matches_for_run(run.id, match_status=match_status)
             return [ReconciliationMatchResponse.model_validate(m) for m in matches]

@@ -556,7 +556,7 @@ class ApprovalDecision(UUIDPrimaryKeyMixin, TimestampMixin, Base):
             name="fk_appr_decider",
         ),
         CheckConstraint(
-            "target_type IN ('exception_resolution', 'ledger_adjustment', 'period_close')",
+            "target_type IN ('exception_resolution', 'ledger_adjustment', 'period_close', 'journal_entry', 'fx_revaluation_run')",
             name="target_type_valid",
         ),
         CheckConstraint(

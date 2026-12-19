@@ -54,3 +54,15 @@ class ApiMetaResponse(BaseModel):
     deprecation_policy: str
     pagination_defaults: dict[str, int]
     environment: str
+
+
+class CurrencyMetadataResponse(BaseModel):
+    """ISO-4217 currency specification exposed by /api/v1/meta/currencies."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    code: str
+    minor_units: int
+    display_name: str
+    symbol: str
+    status: str

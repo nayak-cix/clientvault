@@ -11,7 +11,9 @@ from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy import Engine
 from sqlalchemy.orm import Session, sessionmaker
 
+from app.ai.embeddings import EmbeddingProvider, build_embedding_provider
 from app.ai.models_adapter import ModelProvider, build_model_provider
+from app.ai.tools import ToolRegistry, build_default_tool_registry
 from app.ai.ocr import (
     CompositeOcrProvider,
     DeterministicPdfAndTextOcrProvider,
@@ -32,6 +34,7 @@ from app.core.middleware import RequestContextMiddleware
 from app.db.session import engine_from_settings
 from app.integrations.redis_client import RedisManager, TypedCache
 from app.observability.metrics import ObservabilityRegistry
+from app.observability.tracing import PersistentTraceRecorder
 from app.security.mfa import TotpService
 from app.security.notifications import EmailNotificationProvider, LoggingNullEmailProvider
 from app.security.passwords import PasswordHasherService
@@ -53,6 +56,8 @@ def create_app(
     av_scanner_override: AntivirusScanner | None = None,
     ocr_provider_override: OcrProvider | None = None,
     model_provider_override: ModelProvider | None = None,
+    embedding_provider_override: EmbeddingProvider | None = None,
+    tool_registry_override: ToolRegistry | None = None,
 ) -> FastAPI:
     """Create and configure a ClientVault FastAPI application instance."""
     resolved_settings = settings or get_settings()
@@ -112,6 +117,14 @@ def create_app(
             else None
         )
         observability = ObservabilityRegistry()
+        if session_factory is not None:
+            observability.set_trace_recorder(
+                PersistentTraceRecorder(
+                    session_factory=session_factory,
+                    settings=resolved_settings,
+                    observability=observability,
+                )
+            )
         password_hasher = PasswordHasherService(
             time_cost=resolved_settings.argon2_time_cost,
             memory_cost_kib=resolved_settings.argon2_memory_cost_kib,
@@ -137,8 +150,21 @@ def create_app(
             secret_box=secret_box,
             issuer_name=resolved_settings.mfa_issuer_name,
         )
+        doc_key_material = (
+            resolved_settings.document_encryption_key.get_secret_value()
+            if resolved_settings.document_encryption_key is not None
+            else (
+                resolved_settings.mfa_encryption_key.get_secret_value()
+                if resolved_settings.mfa_encryption_key is not None
+                else None
+            )
+        )
         storage_adapter = storage_override or LocalFilesystemStorageAdapter(
-            resolved_settings.evidence_base_path
+            resolved_settings.evidence_base_path,
+            key_material=doc_key_material,
+            key_id=resolved_settings.encryption_key_id,
+            keyring=resolved_settings.document_encryption_keys,
+            env=resolved_settings.env,
         )
         av_scanner = av_scanner_override or HybridClamAVScanner(
             socket_path=resolved_settings.clamd_socket_path,
@@ -169,6 +195,10 @@ def create_app(
                 )
             )
         model_provider = model_provider_override or build_model_provider(resolved_settings)
+        embedding_provider = embedding_provider_override or build_embedding_provider(
+            resolved_settings
+        )
+        tool_registry = tool_registry_override or build_default_tool_registry()
 
         app.state.container = AppContainer(
             settings=resolved_settings,
@@ -186,6 +216,8 @@ def create_app(
             av_scanner=av_scanner,
             ocr_provider=ocr_provider,
             model_provider=model_provider,
+            embedding_provider=embedding_provider,
+            tool_registry=tool_registry,
         )
         logger.info("ClientVault backend started (env=%s)", resolved_settings.env)
 
@@ -231,6 +263,7 @@ def create_app(
             allow_headers=[
                 "Authorization",
                 "Content-Type",
+                "Idempotency-Key",
                 "X-CSRF-Token",
                 "X-Request-ID",
                 "X-Correlation-ID",

@@ -9,6 +9,7 @@ from sqlalchemy.orm import Session
 
 from app.core.exceptions import ValidationError
 from app.db.models.operations import Document, EvidenceLink
+from app.db.models.rag import ClientAccessGrant
 from app.repositories.base import TenantScopedRepository
 
 _DOC_SORT_COLUMNS = {
@@ -58,7 +59,7 @@ class DocumentRepository(TenantScopedRepository[Document]):
             byte_size=byte_size,
             sha256_digest=sha256_digest,
             encryption_key_id=encryption_key_id,
-            encryption_algo="AES-256-GCM",
+            encryption_algo="NONE",
             uploaded_by_membership_id=uploaded_by_membership_id,
             processing_status=processing_status,
             legal_hold=legal_hold,
@@ -77,6 +78,8 @@ class DocumentRepository(TenantScopedRepository[Document]):
         processing_status: str | None = None,
         sort_by: str = "created_at",
         sort_order: str = "desc",
+        enforce_client_grants: bool = False,
+        actor_membership_id: uuid.UUID | None = None,
     ) -> tuple[list[Document], int]:
         if sort_by not in _DOC_SORT_COLUMNS:
             raise ValidationError(f"Unsupported sort_by field '{sort_by}'")
@@ -93,6 +96,18 @@ class DocumentRepository(TenantScopedRepository[Document]):
             base = base.where(Document.period_id == period_id)
         if processing_status is not None:
             base = base.where(Document.processing_status == processing_status)
+        if enforce_client_grants:
+            if actor_membership_id is None:
+                return [], 0
+            base = base.where(
+                select(ClientAccessGrant.id)
+                .where(
+                    ClientAccessGrant.firm_id == self.firm_id,
+                    ClientAccessGrant.membership_id == actor_membership_id,
+                    ClientAccessGrant.client_id == Document.client_id,
+                )
+                .exists()
+            )
 
         total = int(
             self.session.execute(

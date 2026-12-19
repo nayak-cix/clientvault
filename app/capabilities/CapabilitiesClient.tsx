@@ -13,6 +13,7 @@ import {
   SeverityLevel,
   WORKBENCH_REVIEWERS,
 } from '@/components/workbench/workbenchData';
+import styles from './capabilities.module.css';
 
 function severityPill(severity: SeverityLevel) {
   if (severity === 'Critical' || severity === 'High') return 'cv-pill cv-pill-danger';
@@ -48,6 +49,62 @@ function depPill(state: CloseDependencyItem['approvalState']) {
   }
 }
 
+function HeroTelemetryMatrix() {
+  const { reconciliations, exceptions, partnerSignedOff } = useWorkbenchDemo();
+
+  const matchedCount = reconciliations.filter((r) => r.matchStatus === 'Matched').length;
+  const openCount = exceptions.filter((e) => e.reviewStatus !== 'Approved').length;
+  const unresolvedExposure = exceptions
+    .filter((e) => e.reviewStatus !== 'Approved')
+    .reduce((sum, e) => sum + e.exposureNumeric, 0);
+  const resolvedOrReviewed = exceptions.filter(
+    (e) => e.reviewStatus === 'Approved' || e.reviewStatus === 'Reviewed'
+  ).length;
+  const readinessPct = partnerSignedOff
+    ? 100
+    : Math.min(96, 58 + Math.round((resolvedOrReviewed / exceptions.length) * 34));
+
+  return (
+    <div className={styles.telemetryCard} aria-label="Live capabilities portfolio snapshot">
+      <div className={styles.telemetryHead}>
+        <strong>Close Intelligence Snapshot</strong>
+        <span className="cv-demo-badge">Live demo state</span>
+      </div>
+
+      <div className={styles.telemetryGrid}>
+        <div className={styles.telemetryTile}>
+          <span>Accounts Matched</span>
+          <strong>
+            {matchedCount} / {reconciliations.length}
+          </strong>
+        </div>
+        <div className={styles.telemetryTile}>
+          <span>Open Exceptions</span>
+          <strong>{openCount} items</strong>
+        </div>
+        <div className={styles.telemetryTile}>
+          <span>Unresolved Exposure</span>
+          <strong>₹ {unresolvedExposure.toLocaleString('en-IN')}</strong>
+        </div>
+        <div className={styles.telemetryTile}>
+          <span>Partner Gate</span>
+          <strong>{partnerSignedOff ? 'Signed Off' : 'Pending'}</strong>
+        </div>
+      </div>
+
+      <div className={styles.readinessBarWrap}>
+        <div className={styles.readinessBarLabel}>
+          <span>Period Close Readiness</span>
+          <span className="tabular">{readinessPct}%</span>
+        </div>
+        <div className={styles.readinessTrack}>
+          <div className={styles.readinessFill} style={{ width: `${readinessPct}%` }} />
+        </div>
+      </div>
+    </div>
+  );
+}
+
 function ExceptionLineageCanvas() {
   const {
     exceptions,
@@ -62,8 +119,8 @@ function ExceptionLineageCanvas() {
     exceptions.find((e) => e.id === selectedExceptionId) ?? exceptions[0];
 
   return (
-    <div className="cv-lineage-grid">
-      <div className="cv-lineage-list" role="listbox" aria-label="Illustrative exceptions">
+    <div className={styles.lineageGrid}>
+      <div className={styles.lineageList} role="listbox" aria-label="Illustrative exceptions">
         {exceptions.map((ex) => {
           const isSelected = ex.id === selected.id;
           return (
@@ -72,10 +129,10 @@ function ExceptionLineageCanvas() {
               type="button"
               role="option"
               aria-selected={isSelected}
-              className={`cv-lineage-item${isSelected ? ' is-selected' : ''}`}
+              className={`${styles.lineageItem}${isSelected ? ` ${styles.lineageItemSelected}` : ''}`}
               onClick={() => setSelectedExceptionId(ex.id)}
             >
-              <div className="cv-lineage-item-top">
+              <div className={styles.lineageItemTop}>
                 <code>
                   {ex.id} · {ex.category}
                 </code>
@@ -90,10 +147,10 @@ function ExceptionLineageCanvas() {
         })}
       </div>
 
-      <div className="cv-lineage-canvas">
-        <div className="cv-lineage-header">
+      <div className={styles.lineageCanvas}>
+        <div className={styles.lineageHeader}>
           <div>
-            <span className="cv-arch-tag-inline" style={{ marginBottom: 4 }}>
+            <span className={styles.lineageTagInline}>
               {selected.id} · {selected.category} · {selected.exposureAmount} exposure
             </span>
             <h3>{selected.title}</h3>
@@ -104,12 +161,12 @@ function ExceptionLineageCanvas() {
           <span className={statusPill(selected.reviewStatus)}>{selected.reviewStatus}</span>
         </div>
 
-        <div className="cv-lineage-tabs" role="tablist" aria-label="Exception investigation views">
+        <div className={styles.lineageTabs} role="tablist" aria-label="Exception investigation views">
           <button
             type="button"
             role="tab"
             aria-selected={tab === 'evidence'}
-            className={`cv-lineage-tab${tab === 'evidence' ? ' is-active' : ''}`}
+            className={`${styles.lineageTab}${tab === 'evidence' ? ` ${styles.lineageTabActive}` : ''}`}
             onClick={() => setTab('evidence')}
           >
             Evidence &amp; Lineage
@@ -118,7 +175,7 @@ function ExceptionLineageCanvas() {
             type="button"
             role="tab"
             aria-selected={tab === 'cause'}
-            className={`cv-lineage-tab${tab === 'cause' ? ' is-active' : ''}`}
+            className={`${styles.lineageTab}${tab === 'cause' ? ` ${styles.lineageTabActive}` : ''}`}
             onClick={() => setTab('cause')}
           >
             Probable Cause
@@ -127,7 +184,7 @@ function ExceptionLineageCanvas() {
             type="button"
             role="tab"
             aria-selected={tab === 'next'}
-            className={`cv-lineage-tab${tab === 'next' ? ' is-active' : ''}`}
+            className={`${styles.lineageTab}${tab === 'next' ? ` ${styles.lineageTabActive}` : ''}`}
             onClick={() => setTab('next')}
           >
             Next Step &amp; Review
@@ -136,55 +193,55 @@ function ExceptionLineageCanvas() {
 
         {tab === 'evidence' && (
           <div role="tabpanel">
-            <div className="cv-lineage-diagram">
-              <div className="cv-lineage-box">
+            <div className={styles.lineageDiagram}>
+              <div className={styles.lineageBox}>
                 <span>LEDGER &amp; INVOICE REFERENCES</span>
                 <strong>{selected.linkedLedgerEntries.join(' · ')}</strong>
               </div>
-              <span className="cv-lineage-arrow" aria-hidden="true">
+              <span className={styles.lineageArrow} aria-hidden="true">
                 ↔
               </span>
-              <div className="cv-lineage-box">
+              <div className={styles.lineageBox}>
                 <span>REMITTANCE &amp; SOURCE PROOF</span>
                 <strong>
                   {selected.invoiceReference} · {selected.bankRemittanceRef}
                 </strong>
               </div>
             </div>
-            <p className="cv-lineage-panel-text">{selected.evidenceSummary}</p>
+            <p className={styles.lineagePanelText}>{selected.evidenceSummary}</p>
           </div>
         )}
 
         {tab === 'cause' && (
           <div role="tabpanel">
-            <div className="cv-lineage-diagram">
-              <div className="cv-lineage-box">
+            <div className={styles.lineageDiagram}>
+              <div className={styles.lineageBox}>
                 <span>AI-ASSISTED HYPOTHESIS (ADVISORY)</span>
                 <strong>{selected.likelyCauseTitle}</strong>
               </div>
-              <span className="cv-lineage-arrow" aria-hidden="true">
+              <span className={styles.lineageArrow} aria-hidden="true">
                 →
               </span>
-              <div className="cv-lineage-box">
+              <div className={styles.lineageBox}>
                 <span>TIMING VS. POSTING CHECK</span>
                 <strong>{selected.distinctionNote}</strong>
               </div>
             </div>
-            <p className="cv-lineage-panel-text">{selected.likelyCauseDetail}</p>
+            <p className={styles.lineagePanelText}>{selected.likelyCauseDetail}</p>
           </div>
         )}
 
         {tab === 'next' && (
           <div role="tabpanel">
-            <div className="cv-lineage-diagram">
-              <div className="cv-lineage-box">
+            <div className={styles.lineageDiagram}>
+              <div className={styles.lineageBox}>
                 <span>RECOMMENDED FOLLOW-UP</span>
                 <strong>{selected.recommendedNextStep}</strong>
               </div>
-              <span className="cv-lineage-arrow" aria-hidden="true">
+              <span className={styles.lineageArrow} aria-hidden="true">
                 →
               </span>
-              <div className="cv-lineage-box">
+              <div className={styles.lineageBox}>
                 <span>REVIEWER ASSIGNMENT (DEMO)</span>
                 <select
                   className="cv-select"
@@ -204,7 +261,7 @@ function ExceptionLineageCanvas() {
           </div>
         )}
 
-        <div className="cv-lineage-actions">
+        <div className={styles.lineageActions}>
           <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
             <button
               type="button"
@@ -222,7 +279,7 @@ function ExceptionLineageCanvas() {
             </button>
             <button
               type="button"
-              className="cv-btn cv-btn-primary"
+              className="cv-btn cv-btn-teal"
               onClick={() => updateExceptionStatus(selected.id, 'Approved')}
             >
               Approve (Demo)
@@ -261,39 +318,69 @@ function CloseGovernanceStream() {
 
   return (
     <>
-      <div className="cv-close-summary-bar" aria-label="Close readiness metrics">
-        <div className="cv-close-stat">
+      <div className={styles.boundaryMatrix} aria-label="Governed automation boundaries">
+        <div className={`${styles.boundaryCol} ${styles.boundaryAuto}`}>
+          <div className="cv-eyebrow">
+            <span className="cv-eyebrow-dot" />
+            <span>Automated Preparation</span>
+          </div>
+          <h3>What ClientVault Prepares</h3>
+          <ul className={styles.boundaryList}>
+            <li>Hash-verified intake of bank feeds, GL extracts, AP bills, and settlements.</li>
+            <li>Cross-system matching and automatic clearing of zero-variance accounts.</li>
+            <li>Grouping related postings, PDFs, and remittances into structured exceptions.</li>
+            <li>Advisory root-cause hypotheses separating timing cut-offs from posting errors.</li>
+          </ul>
+        </div>
+
+        <div className={`${styles.boundaryCol} ${styles.boundaryHuman}`}>
+          <div className="cv-eyebrow">
+            <span className="cv-eyebrow-dot" />
+            <span>Human Authority</span>
+          </div>
+          <h3>What Authorised Personnel Control</h3>
+          <ul className={styles.boundaryList}>
+            <li>All reversing journal entries and ledger adjustments in your system of record.</li>
+            <li>Materiality judgement, reviewer escalation, and client evidence sign-off.</li>
+            <li>Dual-actor partner approval before locking a client close period.</li>
+            <li>Statutory filings, tax positions, and external audit representations.</li>
+          </ul>
+        </div>
+      </div>
+
+      <div className={styles.closeSummaryBar} aria-label="Close readiness metrics">
+        <div className={styles.closeStat}>
           <span>Close readiness</span>
           <strong>{readinessPct}%</strong>
         </div>
-        <div className="cv-close-stat">
+        <div className={styles.closeStat}>
           <span>Accounts matched</span>
           <strong>
             {matchedCount} / {reconciliations.length}
           </strong>
         </div>
-        <div className="cv-close-stat">
+        <div className={styles.closeStat}>
           <span>Open exceptions</span>
           <strong>{openCount}</strong>
         </div>
-        <div className="cv-close-stat">
+        <div className={styles.closeStat}>
           <span>Quantified exposure</span>
           <strong>₹ {unresolvedExposure.toLocaleString('en-IN')}</strong>
         </div>
       </div>
 
-      <div className="cv-close-split">
+      <div className={styles.closeSplit}>
         <div>
           <h3 style={{ margin: '0 0 14px', fontSize: 16, color: 'var(--cv-navy)' }}>
             Close dependencies &amp; document completeness
           </h3>
-          <div className="cv-dep-stream">
+          <div className={styles.depStream}>
             {dependencies.map((dep) => (
-              <div key={dep.id} className="cv-dep-row">
+              <div key={dep.id} className={styles.depRow}>
                 <div>
                   <strong>{dep.stage}</strong>
                   <small>{dep.detail}</small>
-                  <span className="cv-dep-meta">
+                  <span className={styles.depMeta}>
                     {dep.owner} · {dep.evidenceStatus} · {dep.outstandingCount} open
                   </span>
                 </div>
@@ -304,7 +391,7 @@ function CloseGovernanceStream() {
         </div>
 
         <div>
-          <div className="cv-signoff-strip">
+          <div className={styles.signoffStrip}>
             <h3>Authorised partner sign-off gate</h3>
             <p>
               {partnerSignedOff
@@ -323,7 +410,7 @@ function CloseGovernanceStream() {
           <h3 style={{ margin: '0 0 6px', fontSize: 15, color: 'var(--cv-navy)' }}>
             Chronological audit stream
           </h3>
-          <ul className="cv-audit-stream">
+          <ul className={styles.auditStream}>
             {auditEvents.slice(0, 5).map((ev) => (
               <li key={ev.id}>
                 <strong>
@@ -339,7 +426,7 @@ function CloseGovernanceStream() {
         </div>
       </div>
 
-      <div className="cv-governance-rule" role="note" aria-label="Financial governance control policy">
+      <div className={styles.governanceRule} role="note" aria-label="Financial governance control policy">
         <div>
           <strong>HUMAN CONTROL INVARIANT</strong>
           <span>
@@ -363,100 +450,154 @@ export default function CapabilitiesClient() {
   }
 
   return (
-    <WorkbenchDemoProvider>
-      {/* SECTION 01 — EDITORIAL LANDING + UNIFIED INTERACTIVE WORKBENCH */}
-      <section className="cv-page-hero">
-        <div className="page-width cv-cap-landing-grid">
-          <div className="cv-cap-hero-top">
-            <div>
-              <h1>
-                Financial intelligence <span>beyond reconciliation.</span>
-              </h1>
-              <p className="cv-page-hero-lede">
-                ClientVault connects financial records across ledgers, bank feeds, invoices, and settlements—surfacing discrepancies, linking source evidence, and coordinating accountable close workflows.
-              </p>
-            </div>
-            <div className="cv-cap-hero-actions">
-              <Link className="cv-btn cv-btn-primary" href="/contact">
-                Request a Pilot
-              </Link>
-              <Link className="cv-btn cv-btn-secondary" href="/firm-access?mode=demo">
-                Open Full Portal Demo
-              </Link>
-            </div>
-          </div>
+    <div className={styles.page}>
+      <WorkbenchDemoProvider>
+        {/* SECTION 01 — PRODUCT CAPABILITIES HERO + LIVE SNAPSHOT + WORKBENCH */}
+        <section className={styles.heroBand}>
+          <div className={styles.heroGlow} aria-hidden="true" />
+          <div className={`page-width ${styles.heroInner}`}>
+            <div className={styles.heroTopGrid}>
+              <div>
+                <div className="cv-eyebrow">
+                  <span className="cv-eyebrow-dot" />
+                  <span>Product Capabilities</span>
+                </div>
+                <h1 className={styles.heroTitle}>
+                  Financial intelligence
+                  <span>beyond reconciliation.</span>
+                </h1>
+                <p className={styles.heroLede}>
+                  ClientVault connects financial records across ledgers, bank feeds, invoices, and settlements—surfacing discrepancies, linking source evidence, and coordinating accountable close workflows.
+                </p>
+                <div className={styles.heroActions}>
+                  <Link className="cv-btn cv-btn-primary" href="/contact">
+                    Request a Pilot
+                  </Link>
+                  <Link className="cv-btn cv-btn-secondary" href="/firm-access?mode=demo">
+                    Open Full Portal Demo
+                  </Link>
+                </div>
 
-          <FinancialWorkbench
-            workspaceMode="unified"
-            initialWorkspace="reconciliation"
-            title="ClientVault Unified Operations Workbench"
-            subtitle="Switch between Reconciliation, Exceptions, and Close readiness"
-          />
-        </div>
-      </section>
+                <nav className={styles.anchorNav} aria-label="Capability sections">
+                  <a href="#reconciliation" className={styles.anchorPill}>
+                    01 · Reconciliation
+                  </a>
+                  <a href="#exceptions" className={styles.anchorPill}>
+                    02 · Exception Lineage
+                  </a>
+                  <a href="#close-readiness" className={styles.anchorPill}>
+                    03 · Close Governance
+                  </a>
+                </nav>
+              </div>
 
-      {/* SECTION 02 — INTELLIGENT RECONCILIATION (LEDGER STREAM + MATCH TRACE) */}
-      <section id="reconciliation" className="cv-page-band-stone">
-        <div className="page-width">
-          <Reveal>
-            <div className="cv-cap-editorial-head">
-              <h2>Cross-system reconciliation without spreadsheet stitching.</h2>
-              <p>
-                Compare general ledgers, bank statements, AP sub-ledgers, vendor invoices, and gateway settlements in one view—isolating duplicates, timing differences, and unmatched lines with direct evidence references.
-              </p>
-            </div>
-
-            <div className="cv-cap-scope-tags" aria-label="Reconciliation coverage">
-              <span>General ledger</span>
-              <span>Bank statements</span>
-              <span>Accounts payable</span>
-              <span>Vendor invoices</span>
-              <span>Payment settlements</span>
-              <span>Duplicate detection</span>
-              <span>Timing vs. unmatched</span>
+              <HeroTelemetryMatrix />
             </div>
 
             <FinancialWorkbench
-              workspaceMode="reconciliation"
-              title="Reconciliation Matching Stream"
-              subtitle="Filter by source, sort variances, and select any row to inspect cross-system references"
-              onJumpToExceptions={() => scrollToExceptions()}
+              workspaceMode="unified"
+              initialWorkspace="reconciliation"
+              title="ClientVault Unified Operations Workbench"
+              subtitle="Switch between Reconciliation, Exceptions, and Close readiness"
             />
-          </Reveal>
-        </div>
-      </section>
+          </div>
+        </section>
 
-      {/* SECTION 03 — EXCEPTION INTELLIGENCE (DARK LINEAGE CANVAS) */}
-      <section id="exceptions" className="cv-cap-dark-band">
-        <div className="page-width">
-          <Reveal>
-            <div className="cv-cap-editorial-head">
-              <h2>Grouped exception intelligence and root-cause lineage.</h2>
-              <p>
-                Related discrepancies collapse into one structured exception linking ledger postings, original invoice references, bank remittance advice, supported exposure estimates, and advisory root-cause context.
-              </p>
-            </div>
+        {/* SECTION 02 — INTELLIGENT RECONCILIATION */}
+        <section id="reconciliation" className={styles.reconBand}>
+          <div className="page-width">
+            <Reveal>
+              <div className={styles.editorialHead}>
+                <div>
+                  <div className="cv-eyebrow">
+                    <span className="cv-eyebrow-dot" />
+                    <span>01 · Reconciliation Engine</span>
+                  </div>
+                  <h2>Cross-system reconciliation without spreadsheet stitching.</h2>
+                </div>
+                <p>
+                  Compare general ledgers, bank statements, AP sub-ledgers, vendor invoices, and gateway settlements in one view—isolating duplicates, timing differences, and unmatched lines with direct evidence references.
+                </p>
+              </div>
 
-            <ExceptionLineageCanvas />
-          </Reveal>
-        </div>
-      </section>
+              <div className={styles.reconFlowGrid} aria-label="Reconciliation source channels">
+                <div className={styles.reconNode}>
+                  <span className={styles.reconNodeTag}>Source 01</span>
+                  <h3>General Ledger</h3>
+                  <p>Trial balances, clearing accounts, and journal posting references.</p>
+                </div>
+                <div className={styles.reconNode}>
+                  <span className={styles.reconNodeTag}>Source 02</span>
+                  <h3>Bank Statements</h3>
+                  <p>Value-dated feeds, UTR remittance IDs, and uncleared cash lines.</p>
+                </div>
+                <div className={styles.reconNode}>
+                  <span className={styles.reconNodeTag}>Source 03</span>
+                  <h3>Invoices &amp; AP</h3>
+                  <p>Supplier PDFs, duplicate bill detection, and voucher completeness.</p>
+                </div>
+                <div className={styles.reconNode}>
+                  <span className={styles.reconNodeTag}>Source 04</span>
+                  <h3>Settlements</h3>
+                  <p>Gateway payout batches, fee deductions, and T+1 cut-off matching.</p>
+                </div>
+              </div>
 
-      {/* SECTION 04 — CLOSE INTELLIGENCE & GOVERNANCE (DEPENDENCY TRACK + AUDIT STREAM) */}
-      <section id="close-readiness" className="cv-page-band-ivory">
-        <div className="page-width">
-          <Reveal>
-            <div className="cv-cap-editorial-head">
-              <h2>Accountable close readiness, approval gates, and audit history.</h2>
-              <p>
-                Monitor outstanding reconciliations, unresolved material exceptions, pending client documents, and reviewer assignments while preserving every approval decision chronologically.
-              </p>
-            </div>
+              <FinancialWorkbench
+                workspaceMode="reconciliation"
+                title="Reconciliation Matching Stream"
+                subtitle="Filter by source, sort variances, and select any row to inspect cross-system references"
+                onJumpToExceptions={() => scrollToExceptions()}
+              />
+            </Reveal>
+          </div>
+        </section>
 
-            <CloseGovernanceStream />
-          </Reveal>
-        </div>
-      </section>
-    </WorkbenchDemoProvider>
+        {/* SECTION 03 — EXCEPTION INTELLIGENCE (DARK LINEAGE CANVAS) */}
+        <section id="exceptions" className={styles.darkBand}>
+          <div className={styles.darkGlow} aria-hidden="true" />
+          <div className="page-width" style={{ position: 'relative', zIndex: 1 }}>
+            <Reveal>
+              <div className={styles.editorialHead}>
+                <div>
+                  <div className="cv-eyebrow cv-eyebrow-light">
+                    <span className="cv-eyebrow-dot" />
+                    <span>02 · Exception Investigation</span>
+                  </div>
+                  <h2>Grouped exception intelligence and root-cause lineage.</h2>
+                </div>
+                <p>
+                  Related discrepancies collapse into one structured exception linking ledger postings, original invoice references, bank remittance advice, supported exposure estimates, and advisory root-cause context.
+                </p>
+              </div>
+
+              <ExceptionLineageCanvas />
+            </Reveal>
+          </div>
+        </section>
+
+        {/* SECTION 04 — CLOSE GOVERNANCE & BOUNDARY MATRIX */}
+        <section id="close-readiness" className={styles.governanceBand}>
+          <div className="page-width">
+            <Reveal>
+              <div className={styles.editorialHead}>
+                <div>
+                  <div className="cv-eyebrow">
+                    <span className="cv-eyebrow-dot" />
+                    <span>03 · Close Governance</span>
+                  </div>
+                  <h2>Accountable close readiness, approval gates, and audit history.</h2>
+                </div>
+                <p>
+                  Monitor outstanding reconciliations, unresolved material exceptions, pending client documents, and reviewer assignments while preserving every approval decision chronologically.
+                </p>
+              </div>
+
+              <CloseGovernanceStream />
+            </Reveal>
+          </div>
+        </section>
+      </WorkbenchDemoProvider>
+    </div>
   );
 }

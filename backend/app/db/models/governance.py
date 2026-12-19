@@ -45,6 +45,19 @@ class AuditEvent(UUIDPrimaryKeyMixin, Base):
         ),
         Index("ix_audit_firm_occurred", "firm_id", "occurred_at"),
         Index("ix_audit_firm_entity", "firm_id", "entity_type", "entity_id"),
+        Index(
+            "uq_audit_events_firm_prev_hash",
+            "firm_id",
+            "prev_event_hash",
+            unique=True,
+            postgresql_where=text("prev_event_hash IS NOT NULL"),
+        ),
+        Index(
+            "uq_audit_events_firm_genesis",
+            "firm_id",
+            unique=True,
+            postgresql_where=text("prev_event_hash IS NULL"),
+        ),
     )
 
     firm_id: Mapped[uuid.UUID] = mapped_column(

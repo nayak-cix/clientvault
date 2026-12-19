@@ -6,7 +6,14 @@ export type WorkbenchView =
   | 'reconciliation'
   | 'close'
   | 'audit'
-  | 'clients';
+  | 'clients'
+  | 'fx'
+  | 'ai-knowledge'
+  | 'ai-tools'
+  | 'ai-workflows'
+  | 'ai-approvals'
+  | 'ai-evaluation'
+  | 'ai-observability';
 
 export type ExceptionClassification = 'system_anomaly' | 'confirmed_error';
 
@@ -42,7 +49,7 @@ export interface ExceptionItem {
   sourceAccount: string;
   transactionRef: string;
   period: string;
-  currency: 'INR';
+  currency: string;
   amountValue: number;
   amountFormatted: string;
   materiality: 'Material' | 'Standard';

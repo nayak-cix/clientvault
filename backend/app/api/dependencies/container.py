@@ -11,7 +11,9 @@ from fastapi import Depends, Query, Request
 from sqlalchemy import Engine
 from sqlalchemy.orm import Session, sessionmaker
 
+from app.ai.embeddings import EmbeddingProvider
 from app.ai.models_adapter import ModelProvider
+from app.ai.tools import ToolRegistry
 from app.ai.ocr import OcrProvider
 from app.ai.storage import AntivirusScanner, LocalFilesystemStorageAdapter
 from app.core.config import AppSettings
@@ -24,6 +26,7 @@ from app.security.mfa import TotpService
 from app.security.notifications import EmailNotificationProvider
 from app.security.passwords import PasswordHasherService
 from app.security.rate_limit import RateLimiter
+from app.services.agent_orchestration_service import AgentOrchestrationService
 from app.services.ai_document_service import AiDocumentService
 from app.services.ai_intelligence_service import AiIntelligenceService
 from app.services.ai_policy_service import AiPolicyService
@@ -32,12 +35,22 @@ from app.services.authorization_service import AuthorizationService
 from app.services.client_service import ClientService
 from app.services.document_ingestion_service import DocumentIngestionService
 from app.services.document_service import DocumentService
+from app.services.evaluation_service import EvaluationService
 from app.services.exception_service import ExceptionService
+from app.services.firm_service import FirmGovernanceService
+from app.services.fx_revaluation_service import FxRevaluationService
+from app.services.fx_service import FxConversionService
+from app.services.fx_settlement_service import FxSettlementService
 from app.services.health_service import HealthService
+from app.services.ledger_service import FunctionalLedgerService
+from app.services.presentation_translation_service import PresentationTranslationService
 from app.services.mfa_service import MfaService
 from app.services.period_service import PeriodService
+from app.services.rag_ingestion_service import RagIngestionService
+from app.services.rag_retrieval_service import RagRetrievalService
 from app.services.reconciliation_service import ReconciliationService
 from app.services.system_service import SystemService
+from app.services.tool_execution_service import ToolExecutionService
 from app.services.transaction_service import TransactionService
 from app.workers.jobs import BackgroundJobDispatcher
 
@@ -63,6 +76,8 @@ class AppContainer:
     av_scanner: AntivirusScanner
     ocr_provider: OcrProvider
     model_provider: ModelProvider
+    embedding_provider: EmbeddingProvider
+    tool_registry: ToolRegistry
 
 
 def get_container(request: Request) -> AppContainer:
@@ -188,6 +203,64 @@ def get_exception_service(
     return ExceptionService(session_factory=container.session_factory)
 
 
+def get_fx_service(
+    container: AppContainer = Depends(get_container),
+) -> FxConversionService:
+    if container.session_factory is None:
+        raise ServiceUnavailableError("Database session factory is not initialized")
+    return FxConversionService(
+        session_factory=container.session_factory, settings=container.settings
+    )
+
+
+def get_ledger_service(
+    container: AppContainer = Depends(get_container),
+) -> FunctionalLedgerService:
+    if container.session_factory is None:
+        raise ServiceUnavailableError("Database session factory is not initialized")
+    return FunctionalLedgerService(
+        session_factory=container.session_factory, settings=container.settings
+    )
+
+
+def get_fx_revaluation_service(
+    container: AppContainer = Depends(get_container),
+) -> FxRevaluationService:
+    if container.session_factory is None:
+        raise ServiceUnavailableError("Database session factory is not initialized")
+    return FxRevaluationService(
+        session_factory=container.session_factory, settings=container.settings
+    )
+
+
+def get_fx_settlement_service(
+    container: AppContainer = Depends(get_container),
+) -> FxSettlementService:
+    if container.session_factory is None:
+        raise ServiceUnavailableError("Database session factory is not initialized")
+    return FxSettlementService(
+        session_factory=container.session_factory, settings=container.settings
+    )
+
+
+def get_presentation_translation_service(
+    container: AppContainer = Depends(get_container),
+) -> PresentationTranslationService:
+    if container.session_factory is None:
+        raise ServiceUnavailableError("Database session factory is not initialized")
+    return PresentationTranslationService(
+        session_factory=container.session_factory, settings=container.settings
+    )
+
+
+def get_firm_service(
+    container: AppContainer = Depends(get_container),
+) -> FirmGovernanceService:
+    if container.session_factory is None:
+        raise ServiceUnavailableError("Database session factory is not initialized")
+    return FirmGovernanceService(session_factory=container.session_factory)
+
+
 def get_reconciliation_service(
     container: AppContainer = Depends(get_container),
 ) -> ReconciliationService:
@@ -222,6 +295,7 @@ def get_ai_document_service(
         model_provider=container.model_provider,
         job_dispatcher=container.job_dispatcher,
         observability=container.observability,
+        embedding_provider=container.embedding_provider,
     )
 
 
@@ -248,6 +322,81 @@ def get_ai_policy_service(
         session_factory=container.session_factory,
         settings=container.settings,
         model_provider=container.model_provider,
+    )
+
+
+def get_rag_ingestion_service(
+    container: AppContainer = Depends(get_container),
+) -> RagIngestionService:
+    if container.session_factory is None:
+        raise ServiceUnavailableError("Database session factory is not initialized")
+    return RagIngestionService(
+        session_factory=container.session_factory,
+        settings=container.settings,
+        embedding_provider=container.embedding_provider,
+        observability=container.observability,
+    )
+
+
+def get_rag_retrieval_service(
+    container: AppContainer = Depends(get_container),
+) -> RagRetrievalService:
+    if container.session_factory is None:
+        raise ServiceUnavailableError("Database session factory is not initialized")
+    return RagRetrievalService(
+        session_factory=container.session_factory,
+        settings=container.settings,
+        embedding_provider=container.embedding_provider,
+        model_provider=container.model_provider,
+        observability=container.observability,
+    )
+
+
+def get_tool_execution_service(
+    container: AppContainer = Depends(get_container),
+) -> ToolExecutionService:
+    if container.session_factory is None or container.job_dispatcher is None:
+        raise ServiceUnavailableError("Database session factory is not initialized")
+    return ToolExecutionService(
+        session_factory=container.session_factory,
+        settings=container.settings,
+        storage_adapter=container.storage_adapter,
+        ocr_provider=container.ocr_provider,
+        model_provider=container.model_provider,
+        embedding_provider=container.embedding_provider,
+        job_dispatcher=container.job_dispatcher,
+        observability=container.observability,
+        registry=container.tool_registry,
+    )
+
+
+def get_agent_orchestration_service(
+    container: AppContainer = Depends(get_container),
+    tool_service: ToolExecutionService = Depends(get_tool_execution_service),
+) -> AgentOrchestrationService:
+    if container.session_factory is None:
+        raise ServiceUnavailableError("Database session factory is not initialized")
+    return AgentOrchestrationService(
+        session_factory=container.session_factory,
+        settings=container.settings,
+        tool_service=tool_service,
+        model_provider=container.model_provider,
+        observability=container.observability,
+    )
+
+
+def get_evaluation_service(
+    container: AppContainer = Depends(get_container),
+    rag_service: RagRetrievalService = Depends(get_rag_retrieval_service),
+) -> EvaluationService:
+    if container.session_factory is None:
+        raise ServiceUnavailableError("Database session factory is not initialized")
+    return EvaluationService(
+        session_factory=container.session_factory,
+        settings=container.settings,
+        observability=container.observability,
+        rag_service=rag_service,
+        tool_registry=container.tool_registry,
     )
 
 

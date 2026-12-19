@@ -5,9 +5,27 @@ from .accounting import (
     ChartOfAccount,
     Client,
     CloseChecklistItem,
+    EntityFxPolicy,
     FinancialAccount,
+    JournalEntry,
     LedgerEntry,
     Transaction,
+)
+from .agents import AgentWorkflowRun, AgentWorkflowStep
+from .evaluation import (
+    AiExecutionTrace,
+    EvaluationCase,
+    EvaluationCaseResult,
+    EvaluationDataset,
+    EvaluationRun,
+)
+from .fx import FxRate, FxTranslationSnapshot
+from .fx_accounting import (
+    FxRevaluationLine,
+    FxRevaluationRun,
+    PresentationTranslationLine,
+    PresentationTranslationRun,
+    SettlementAllocation,
 )
 from .ai import (
     AiAnalysisResult,
@@ -43,6 +61,14 @@ from .iam import (
     UserMfaRecoveryCode,
     UserSession,
 )
+from .rag import (
+    AccountingPolicy,
+    ClientAccessGrant,
+    RagChunk,
+    RagDocument,
+    RagRetrievalLog,
+)
+from .tools import ToolApprovalRequest, ToolExecution
 from .tenant import Firm, FirmMembership, Permission, Role, RolePermission, User
 
 __all__ = [
@@ -56,7 +82,9 @@ __all__ = [
     "AccountingPeriod",
     "CloseChecklistItem",
     "ChartOfAccount",
+    "EntityFxPolicy",
     "FinancialAccount",
+    "JournalEntry",
     "Transaction",
     "LedgerEntry",
     "ReconciliationRun",
@@ -85,4 +113,25 @@ __all__ = [
     "ExtractedField",
     "ExtractionCorrection",
     "AiAnalysisResult",
+    "AccountingPolicy",
+    "ClientAccessGrant",
+    "RagDocument",
+    "RagChunk",
+    "RagRetrievalLog",
+    "ToolApprovalRequest",
+    "ToolExecution",
+    "AgentWorkflowRun",
+    "AgentWorkflowStep",
+    "AiExecutionTrace",
+    "EvaluationDataset",
+    "EvaluationCase",
+    "EvaluationRun",
+    "EvaluationCaseResult",
+    "FxRate",
+    "FxTranslationSnapshot",
+    "FxRevaluationRun",
+    "FxRevaluationLine",
+    "SettlementAllocation",
+    "PresentationTranslationRun",
+    "PresentationTranslationLine",
 ]

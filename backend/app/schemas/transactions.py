@@ -7,10 +7,27 @@ from datetime import date, datetime
 from decimal import Decimal
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+
+from app.core.currencies import currency_minor_units, validate_currency_code
 
 AccountType = Literal["asset", "liability", "equity", "revenue", "expense"]
 NormalBalance = Literal["debit", "credit"]
+MonetaryClassification = Literal[
+    "monetary",
+    "non_monetary_historical",
+    "non_monetary_fair_value",
+    "not_applicable",
+    "unclassified",
+]
+FxTreatmentRole = Literal[
+    "none",
+    "realized_gain_loss",
+    "unrealized_gain_loss",
+    "oci_translation_reserve",
+    "oci_fx_non_monetary",
+    "fx_rounding_variance",
+]
 FinancialAccountKind = Literal[
     "bank",
     "credit_card",
@@ -42,6 +59,22 @@ class ChartOfAccountCreateRequest(BaseModel):
     normal_balance: NormalBalance
     currency: str = Field(pattern=r"^[A-Z]{3}$")
     parent_account_id: uuid.UUID | None = None
+    monetary_classification: MonetaryClassification = "unclassified"
+    fx_revalue_enabled: bool = False
+    fx_treatment_role: FxTreatmentRole = "none"
+    historical_rate_tracking: bool = False
+    is_net_investment_item: bool = False
+
+    @field_validator("currency")
+    @classmethod
+    def _validate_currency(cls, value: str) -> str:
+        return validate_currency_code(value).code
+
+    @model_validator(mode="after")
+    def _validate_fx_classification(self) -> ChartOfAccountCreateRequest:
+        if self.fx_revalue_enabled and self.monetary_classification != "monetary":
+            raise ValueError("fx_revalue_enabled can only be true for monetary accounts")
+        return self
 
 
 class ChartOfAccountResponse(BaseModel):
@@ -57,6 +90,11 @@ class ChartOfAccountResponse(BaseModel):
     currency: str
     parent_account_id: uuid.UUID | None
     is_active: bool
+    monetary_classification: MonetaryClassification = "unclassified"
+    fx_revalue_enabled: bool = False
+    fx_treatment_role: FxTreatmentRole = "none"
+    historical_rate_tracking: bool = False
+    is_net_investment_item: bool = False
     created_at: datetime
     updated_at: datetime
 
@@ -71,6 +109,11 @@ class FinancialAccountCreateRequest(BaseModel):
     institution_name: str | None = Field(default=None, max_length=160)
     account_mask: str | None = Field(default=None, max_length=32)
     currency: str = Field(pattern=r"^[A-Z]{3}$")
+
+    @field_validator("currency")
+    @classmethod
+    def _validate_currency(cls, value: str) -> str:
+        return validate_currency_code(value).code
 
 
 class FinancialAccountResponse(BaseModel):
@@ -108,6 +151,17 @@ class TransactionCreateRequest(BaseModel):
     counterparty_name: str | None = Field(default=None, max_length=255)
     raw_payload_hash: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
 
+    @field_validator("currency")
+    @classmethod
+    def _validate_currency(cls, value: str) -> str:
+        return validate_currency_code(value).code
+
+    @model_validator(mode="after")
+    def _validate_zero_minor_unit(self) -> TransactionCreateRequest:
+        if currency_minor_units(self.currency) == 0 and (abs(self.amount) % Decimal("1")) != Decimal("0"):
+            raise ValueError(f"Currency '{self.currency}' does not permit fractional minor units")
+        return self
+
 
 class TransactionUpdateRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
@@ -119,12 +173,35 @@ class TransactionUpdateRequest(BaseModel):
     description: str | None = Field(default=None, min_length=1, max_length=2000)
     counterparty_name: str | None = Field(default=None, max_length=255)
 
+    @field_validator("currency")
+    @classmethod
+    def _validate_optional_currency(cls, value: str | None) -> str | None:
+        if value is not None:
+            return validate_currency_code(value).code
+        return value
+
+    @model_validator(mode="after")
+    def _validate_zero_minor_unit(self) -> TransactionUpdateRequest:
+        if (
+            self.currency is not None
+            and self.amount is not None
+            and currency_minor_units(self.currency) == 0
+            and (abs(self.amount) % Decimal("1")) != Decimal("0")
+        ):
+            raise ValueError(f"Currency '{self.currency}' does not permit fractional minor units")
+        return self
+
 
 class TransactionPostRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     gl_account_id: uuid.UUID | None = None
+    counter_gl_account_id: uuid.UUID | None = None
     journal_batch_ref: str | None = Field(default=None, min_length=2, max_length=120)
+    rate_source: str | None = Field(default=None, min_length=1, max_length=64)
+    as_of: datetime | None = None
+    allow_inverse: bool | None = None
+    max_age_hours: int | None = Field(default=None, ge=1, le=8760)
 
 
 class TransactionResponse(BaseModel):

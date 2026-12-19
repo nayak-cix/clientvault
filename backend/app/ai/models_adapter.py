@@ -363,6 +363,8 @@ class OllamaModelProvider:
                 raise
             except Exception as exc:
                 last_exc = exc
+                if _attempt < self._max_retries:
+                    time.sleep(min(2.0, 0.2 * (2 ** _attempt)))
         self._circuit.record_failure()
         raise ServiceUnavailableError(
             f"Ollama structured inference failed for task '{task}' ({type(last_exc).__name__})"
@@ -763,3 +765,35 @@ def build_model_provider(settings: AppSettings) -> ModelProvider:
             allow_external_fallback=settings.ai_allow_external_provider,
         )
     return primary
+
+
+def invoke_tool_proposal_model(
+    *,
+    model_provider: ModelProvider,
+    model_name: str,
+    objective_fenced: str,
+    context_fenced: str,
+    tool_specs: list[dict[str, Any]],
+    timeout_seconds: float,
+) -> ModelInvocationResult:
+    """Ask a configured ModelProvider to propose structured allowlisted tool calls (never executes tools)."""
+    system_prompt = (
+        "You are ClientVault's governed financial tool planner. "
+        "You may ONLY propose calls to tools listed in the provided allowlist JSON schemas. "
+        "Never propose raw SQL, shell commands, code execution, or unlisted tools. "
+        "Return a JSON object strictly of the form: "
+        '{"proposed_tools": [{"tool_name": "<name>", "tool_version": "<version>", "arguments": {...}, "rationale": "<why>"}]}.'
+    )
+    compact_specs = json.dumps(tool_specs, separators=(",", ":"))
+    user_content = (
+        f"Allowlisted Tool Contracts:\n{compact_specs}\n\n"
+        f"Objective (fenced untrusted input):\n{objective_fenced}\n\n"
+        f"Context (fenced untrusted input):\n{context_fenced}"
+    )
+    return model_provider.generate_structured_json(
+        task="tool_proposal",
+        model_name=model_name,
+        system_prompt=system_prompt,
+        user_content=user_content,
+        timeout_seconds=timeout_seconds,
+    )

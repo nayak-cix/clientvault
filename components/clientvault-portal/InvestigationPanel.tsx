@@ -19,6 +19,8 @@ interface InvestigationPanelProps {
   onClose: () => void;
   onAssign: (id: string, assignee: string) => void;
   onClassify: (id: string, classification: ExceptionClassification) => void;
+  onLaunchAiInvestigation?: (item: ExceptionItem) => void;
+  onQueryRagKnowledge?: (item: ExceptionItem) => void;
   onAction: (
     id: string,
     actionType: 'request_evidence' | 'mark_reviewed' | 'approve' | 'escalate',
@@ -35,6 +37,8 @@ export default function InvestigationPanel({
   onClose,
   onAssign,
   onClassify,
+  onLaunchAiInvestigation,
+  onQueryRagKnowledge,
   onAction,
 }: InvestigationPanelProps) {
   const [tab, setTab] = useState<'evidence' | 'ai' | 'audit'>('evidence');
@@ -286,6 +290,29 @@ export default function InvestigationPanel({
               <p className={styles.aiBasis}>
                 <strong>Basis:</strong> {item.aiFinding.confidenceNote}
               </p>
+              {(onLaunchAiInvestigation || onQueryRagKnowledge) && (
+                <div className={styles.aiInlineActions} style={{ marginTop: 10 }}>
+                  {onLaunchAiInvestigation && (
+                    <button
+                      type="button"
+                      className={styles.btnPrimary}
+                      style={{ marginLeft: 0 }}
+                      onClick={() => onLaunchAiInvestigation(item)}
+                    >
+                      Launch AI Investigation
+                    </button>
+                  )}
+                  {onQueryRagKnowledge && (
+                    <button
+                      type="button"
+                      className={styles.btnSecondary}
+                      onClick={() => onQueryRagKnowledge(item)}
+                    >
+                      Query RAG Policies
+                    </button>
+                  )}
+                </div>
+              )}
             </div>
           </div>
         )}

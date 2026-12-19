@@ -22,7 +22,15 @@ ALLOWED_DOCUMENT_MIME_TYPES = frozenset(
 )
 MAX_DOCUMENT_BYTE_SIZE = 52_428_800  # 50 MiB
 
-DocumentProcessingStatus = Literal["registered", "validated", "archived"]
+DocumentProcessingStatus = Literal[
+    "registered",
+    "validated",
+    "queued",
+    "processing",
+    "processed",
+    "failed",
+    "archived",
+]
 StorageBackendType = Literal["configurable_fs", "s3_compatible", "azure_blob", "gcs"]
 
 

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import io
 import os
 import shutil
 import socket
@@ -15,10 +16,18 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Protocol
 
-from app.core.exceptions import PolicyViolationError, ValidationError
+from cryptography.exceptions import InvalidTag
+from cryptography.hazmat.primitives import hashes
+from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+from cryptography.hazmat.primitives.kdf.hkdf import HKDF
+
+from app.core.exceptions import ConfigurationError, PolicyViolationError, ValidationError
 
 _MAX_ZIP_EXPANSION_RATIO = 50
 _MAX_ZIP_ENTRIES = 250
+_DOC_ENVELOPE_MAGIC = b"CVDOC1\x00\x01"
+_STAGING_ENVELOPE_MAGIC = b"CVSTG1\x00\x01"
+_DEV_DOC_FALLBACK_KEY = b"clientvault-local-dev-only-document-key-do-not-use-in-prod"
 
 
 @dataclass(frozen=True)
@@ -206,6 +215,56 @@ class ClamAVDaemonScanner:
                 engine_name="clamd",
             )
 
+        return self._interpret_reply(raw_reply)
+
+    def scan_bytes(self, data: bytes, *, timeout_seconds: float = 60.0) -> AntivirusScanResult:
+        """Scan in-memory bytes directly via clamd zINSTREAM without disk plaintext."""
+        if not self._socket_path and not self._host:
+            return AntivirusScanResult(
+                status="scan_unavailable",
+                detail="ClamAV daemon endpoint is not configured",
+                engine_name="clamd",
+            )
+        if len(data) > self._max_scan_bytes:
+            return AntivirusScanResult(
+                status="failed",
+                detail=f"File size ({len(data)} bytes) exceeds bounded ClamAV scan limit ({self._max_scan_bytes} bytes)",
+                engine_name="clamd",
+            )
+        try:
+            with self._connect(timeout_seconds=timeout_seconds) as sock:
+                sock.sendall(b"zINSTREAM\x00")
+                view = memoryview(data)
+                for off in range(0, len(data), 65536):
+                    chunk = view[off : off + 65536]
+                    sock.sendall(struct.pack("!I", len(chunk)) + chunk.tobytes())
+                sock.sendall(struct.pack("!I", 0))
+
+                chunks: list[bytes] = []
+                while True:
+                    part = sock.recv(4096)
+                    if not part:
+                        break
+                    chunks.append(part)
+                    if b"\x00" in part or b"\n" in part:
+                        break
+                raw_reply = b"".join(chunks).decode("utf-8", errors="replace").strip("\x00\r\n ")
+        except TimeoutError:
+            return AntivirusScanResult(
+                status="failed",
+                detail="ClamAV daemon scan timed out",
+                engine_name="clamd",
+            )
+        except OSError as exc:
+            return AntivirusScanResult(
+                status="scan_unavailable",
+                detail=f"ClamAV daemon unavailable ({type(exc).__name__})",
+                engine_name="clamd",
+            )
+        return self._interpret_reply(raw_reply)
+
+    @staticmethod
+    def _interpret_reply(raw_reply: str) -> AntivirusScanResult:
         if raw_reply.endswith("OK") and "stream:" in raw_reply.lower():
             return AntivirusScanResult(
                 status="clean",
@@ -285,6 +344,26 @@ class HybridClamAVScanner:
             )
         return self._cli.scan_file(path, timeout_seconds=timeout_seconds)
 
+    def scan_bytes(self, data: bytes, *, timeout_seconds: float = 60.0) -> AntivirusScanResult:
+        if self._daemon.ping(timeout_seconds=min(self._connect_timeout_seconds, timeout_seconds)):
+            return self._daemon.scan_bytes(data, timeout_seconds=timeout_seconds)
+        if self._require_daemon:
+            return AntivirusScanResult(
+                status="scan_unavailable",
+                detail="Required ClamAV daemon (clamd) is unavailable; unscanned files cannot enter processing",
+                engine_name="clamd",
+            )
+        # CLI clamscan requires a filesystem path; isolate in a 0o700 dir and zero-wipe immediately.
+        with tempfile.TemporaryDirectory(prefix="cv_av_") as tmp_dir:
+            os.chmod(tmp_dir, 0o700)
+            tmp_file = Path(tmp_dir) / "payload"
+            tmp_file.write_bytes(data)
+            os.chmod(tmp_file, 0o600)
+            try:
+                return self._cli.scan_file(tmp_file, timeout_seconds=timeout_seconds)
+            finally:
+                _scrub_and_unlink(tmp_file)
+
 
 def detect_mime_from_signature(head: bytes, declared_mime: str, filename: str) -> str:
     """Verify file magic-byte signatures against declared MIME type to reject spoofing."""
@@ -323,12 +402,21 @@ def detect_mime_from_signature(head: bytes, declared_mime: str, filename: str) -
     return detected
 
 
-def validate_zip_container_safety(path: Path, *, max_uncompressed_bytes: int) -> None:
+def validate_zip_container_safety(
+    source: Path | bytes,
+    *,
+    max_uncompressed_bytes: int,
+) -> None:
     """Guard XLSX ZIP containers against archive bombs and nested path traversal."""
-    if not zipfile.is_zipfile(path):
+    zip_target: Path | io.BytesIO = (
+        io.BytesIO(source) if isinstance(source, (bytes, bytearray)) else source
+    )
+    if not zipfile.is_zipfile(zip_target):
         raise ValidationError("Invalid OOXML XLSX archive container")
+    if isinstance(zip_target, io.BytesIO):
+        zip_target.seek(0)
     total_uncompressed = 0
-    with zipfile.ZipFile(path, "r") as zf:
+    with zipfile.ZipFile(zip_target, "r") as zf:
         infos = zf.infolist()
         if len(infos) > _MAX_ZIP_ENTRIES:
             raise ValidationError("XLSX archive exceeds permitted entry count")
@@ -342,28 +430,180 @@ def validate_zip_container_safety(path: Path, *, max_uncompressed_bytes: int) ->
                 raise ValidationError("Archive bomb guard triggered: excessive compression ratio")
 
 
+def _scrub_and_unlink(path: Path) -> None:
+    """Overwrite temporary file bytes with zeros before unlinking."""
+    try:
+        if path.exists() and path.is_file():
+            size = path.stat().st_size
+            if size > 0:
+                with path.open("r+b") as handle:
+                    remaining = size
+                    zero_chunk = b"\x00" * min(65536, remaining)
+                    while remaining > 0:
+                        step = min(len(zero_chunk), remaining)
+                        handle.write(zero_chunk[:step])
+                        remaining -= step
+                    handle.flush()
+            path.unlink(missing_ok=True)
+    except OSError:
+        path.unlink(missing_ok=True)
+
+
+class DocumentEnvelopeCipher:
+    """Envelope AES-256-GCM encryption for stored documents with key-ring rotation and AAD."""
+
+    def __init__(
+        self,
+        *,
+        active_key_material: str | None,
+        active_key_id: str = "local-dev-kms-key-v1",
+        keyring: dict[str, str] | None = None,
+        env: str = "development",
+    ) -> None:
+        if env in ("staging", "production"):
+            if not active_key_material or active_key_id == "local-dev-kms-key-v1":
+                raise ConfigurationError(
+                    "Document encryption key material and non-default encryption_key_id are required in staging/production"
+                )
+        self._active_key_id = active_key_id
+        self._keks: dict[str, bytes] = {}
+        materials: dict[str, str] = dict(keyring or {})
+        if active_key_material:
+            materials[active_key_id] = active_key_material
+        elif active_key_id not in materials:
+            self._keks[active_key_id] = self._derive_kek(_DEV_DOC_FALLBACK_KEY, active_key_id)
+
+        for kid, mat in materials.items():
+            self._keks[kid] = self._derive_kek(mat.encode("utf-8"), kid)
+
+    @property
+    def active_key_id(self) -> str:
+        return self._active_key_id
+
+    @staticmethod
+    def _derive_kek(raw_ikm: bytes, key_id: str) -> bytes:
+        hkdf = HKDF(
+            algorithm=hashes.SHA256(),
+            length=32,
+            salt=b"clientvault-doc-envelope-v1",
+            info=f"documents:{key_id}".encode("utf-8"),
+        )
+        return hkdf.derive(raw_ikm)
+
+    def encrypt(self, plaintext: bytes, *, associated_data: str = "") -> bytes:
+        kek = self._keks[self._active_key_id]
+        key_id_bytes = self._active_key_id.encode("utf-8")
+        aad = f"doc-v1:{self._active_key_id}:{associated_data}".encode("utf-8")
+        dek = os.urandom(32)
+        kek_nonce = os.urandom(12)
+        wrapped_dek = AESGCM(kek).encrypt(kek_nonce, dek, aad)
+        data_nonce = os.urandom(12)
+        ciphertext = AESGCM(dek).encrypt(data_nonce, plaintext, aad)
+        return (
+            _DOC_ENVELOPE_MAGIC
+            + struct.pack("!H", len(key_id_bytes))
+            + key_id_bytes
+            + kek_nonce
+            + struct.pack("!H", len(wrapped_dek))
+            + wrapped_dek
+            + data_nonce
+            + ciphertext
+        )
+
+    @staticmethod
+    def inspect_key_id(blob: bytes) -> str:
+        if not blob.startswith(_DOC_ENVELOPE_MAGIC):
+            raise PolicyViolationError("Stored document is missing required AES-256-GCM envelope")
+        pos = len(_DOC_ENVELOPE_MAGIC)
+        if len(blob) < pos + 2:
+            raise PolicyViolationError("Malformed document encryption header")
+        (kid_len,) = struct.unpack("!H", blob[pos : pos + 2])
+        pos += 2
+        if len(blob) < pos + kid_len:
+            raise PolicyViolationError("Malformed document key identifier")
+        return blob[pos : pos + kid_len].decode("utf-8")
+
+    def decrypt(self, blob: bytes, *, associated_data: str = "") -> bytes:
+        if not blob.startswith(_DOC_ENVELOPE_MAGIC):
+            raise PolicyViolationError("Stored document is missing required AES-256-GCM envelope")
+        pos = len(_DOC_ENVELOPE_MAGIC)
+        try:
+            (kid_len,) = struct.unpack("!H", blob[pos : pos + 2])
+            pos += 2
+            key_id = blob[pos : pos + kid_len].decode("utf-8")
+            pos += kid_len
+            kek_nonce = blob[pos : pos + 12]
+            pos += 12
+            (wdek_len,) = struct.unpack("!H", blob[pos : pos + 2])
+            pos += 2
+            wrapped_dek = blob[pos : pos + wdek_len]
+            pos += wdek_len
+            data_nonce = blob[pos : pos + 12]
+            pos += 12
+            ciphertext = blob[pos:]
+            if len(kek_nonce) != 12 or len(data_nonce) != 12 or not wrapped_dek or not ciphertext:
+                raise ValueError("Truncated envelope")
+        except (struct.error, UnicodeDecodeError, ValueError) as exc:
+            raise PolicyViolationError("Malformed encrypted document envelope") from exc
+
+        kek = self._keks.get(key_id)
+        if kek is None:
+            raise PolicyViolationError(f"Unknown document encryption key_id '{key_id}'")
+        aad = f"doc-v1:{key_id}:{associated_data}".encode("utf-8")
+        try:
+            dek = AESGCM(kek).decrypt(kek_nonce, wrapped_dek, aad)
+            return AESGCM(dek).decrypt(data_nonce, ciphertext, aad)
+        except InvalidTag as exc:
+            raise PolicyViolationError("Failed to authenticate/decrypt stored document") from exc
+
+
 class StorageAdapter(Protocol):
     """Tenant-scoped opaque binary storage adapter."""
+
+    @property
+    def active_key_id(self) -> str: ...
 
     def allocate_key(self, *, firm_id: uuid.UUID, client_id: uuid.UUID) -> str: ...
 
     def resolve_path(self, storage_key: str) -> Path: ...
 
-    def read_bytes(self, storage_key: str, *, max_bytes: int) -> bytes: ...
+    def read_bytes(
+        self, storage_key: str, *, max_bytes: int, associated_data: str = ""
+    ) -> bytes: ...
 
     def delete_object(self, storage_key: str) -> None: ...
 
 
 class LocalFilesystemStorageAdapter:
-    """Local filesystem storage enforcing containment within the configured root directory."""
+    """Encrypted local filesystem storage enforcing containment and AES-256-GCM at rest."""
 
-    def __init__(self, base_path: str | Path) -> None:
+    def __init__(
+        self,
+        base_path: str | Path,
+        *,
+        cipher: DocumentEnvelopeCipher | None = None,
+        key_material: str | None = None,
+        key_id: str = "local-dev-kms-key-v1",
+        keyring: dict[str, str] | None = None,
+        env: str = "development",
+    ) -> None:
         self._root = Path(base_path).resolve()
         self._root.mkdir(parents=True, exist_ok=True)
+        self._cipher = cipher or DocumentEnvelopeCipher(
+            active_key_material=key_material,
+            active_key_id=key_id,
+            keyring=keyring,
+            env=env,
+        )
+        self._staging_keys: dict[Path, bytes] = {}
 
     @property
     def root(self) -> Path:
         return self._root
+
+    @property
+    def active_key_id(self) -> str:
+        return self._cipher.active_key_id
 
     def allocate_key(self, *, firm_id: uuid.UUID, client_id: uuid.UUID) -> str:
         return f"firms/{firm_id}/clients/{client_id}/{uuid.uuid4()}"
@@ -379,30 +619,114 @@ class LocalFilesystemStorageAdapter:
     def create_staging_file(self) -> Path:
         staging_dir = self._root / ".staging"
         staging_dir.mkdir(parents=True, exist_ok=True)
+        os.chmod(staging_dir, 0o700)
         fd, tmp_name = tempfile.mkstemp(prefix="upload_", dir=str(staging_dir))
         os.close(fd)
-        return Path(tmp_name)
+        path = Path(tmp_name)
+        os.chmod(path, 0o600)
+        self._staging_keys[path] = os.urandom(32)
+        return path
 
-    def commit_staging_file(self, staging_path: Path, storage_key: str) -> Path:
+    def write_encrypted_staging(self, staging_path: Path, plaintext: bytes) -> None:
+        key = self._staging_keys.get(staging_path)
+        if key is None:
+            key = os.urandom(32)
+            self._staging_keys[staging_path] = key
+        nonce = os.urandom(12)
+        ct = AESGCM(key).encrypt(nonce, plaintext, staging_path.name.encode("utf-8"))
+        staging_path.write_bytes(_STAGING_ENVELOPE_MAGIC + nonce + ct)
+        os.chmod(staging_path, 0o600)
+
+    def read_encrypted_staging(self, staging_path: Path) -> bytes:
+        raw = staging_path.read_bytes()
+        if raw.startswith(_STAGING_ENVELOPE_MAGIC):
+            key = self._staging_keys.get(staging_path)
+            if key is None:
+                raise PolicyViolationError("Missing ephemeral staging decryption key")
+            pos = len(_STAGING_ENVELOPE_MAGIC)
+            nonce = raw[pos : pos + 12]
+            ct = raw[pos + 12 :]
+            try:
+                return AESGCM(key).decrypt(nonce, ct, staging_path.name.encode("utf-8"))
+            except InvalidTag as exc:
+                raise PolicyViolationError("Failed to authenticate encrypted staging file") from exc
+        return raw
+
+    def discard_staging_file(self, staging_path: Path) -> None:
+        self._staging_keys.pop(staging_path, None)
+        _scrub_and_unlink(staging_path)
+
+    def commit_staging_file(
+        self,
+        staging_path: Path,
+        storage_key: str,
+        *,
+        associated_data: str = "",
+    ) -> Path:
         dest = self.resolve_path(storage_key)
         dest.parent.mkdir(parents=True, exist_ok=True)
-        os.replace(staging_path, dest)
-        os.chmod(dest, 0o600)
+        plaintext = self.read_encrypted_staging(staging_path)
+        encrypted_blob = self._cipher.encrypt(plaintext, associated_data=associated_data)
+        fd, tmp_dest_name = tempfile.mkstemp(prefix=".commit_", dir=str(dest.parent))
+        tmp_dest = Path(tmp_dest_name)
+        try:
+            with os.fdopen(fd, "wb") as handle:
+                handle.write(encrypted_blob)
+                handle.flush()
+            os.chmod(tmp_dest, 0o600)
+            os.replace(tmp_dest, dest)
+            os.chmod(dest, 0o600)
+        except Exception:
+            tmp_dest.unlink(missing_ok=True)
+            raise
+        finally:
+            self.discard_staging_file(staging_path)
         return dest
 
-    def read_bytes(self, storage_key: str, *, max_bytes: int) -> bytes:
+    def read_bytes(
+        self,
+        storage_key: str,
+        *,
+        max_bytes: int,
+        associated_data: str = "",
+    ) -> bytes:
         path = self.resolve_path(storage_key)
         if not path.exists():
-            raise FileNotFoundError(f"Stored document missing for key")
+            raise FileNotFoundError("Stored document missing for key")
         size = path.stat().st_size
-        if size > max_bytes:
+        # Envelope overhead is ~128 bytes; bound disk read strictly.
+        if size > max_bytes + 4096:
             raise ValidationError("Stored file exceeds bounded read size")
-        return path.read_bytes()
+        blob = path.read_bytes()
+        plaintext = self._cipher.decrypt(blob, associated_data=associated_data)
+        if len(plaintext) > max_bytes:
+            raise ValidationError("Stored file exceeds bounded read size")
+        return plaintext
+
+    def rotate_object_key(self, storage_key: str, *, associated_data: str = "") -> str:
+        """Re-encrypt an existing stored document under the active key_id."""
+        path = self.resolve_path(storage_key)
+        if not path.exists():
+            raise FileNotFoundError("Stored document missing for key")
+        plaintext = self._cipher.decrypt(path.read_bytes(), associated_data=associated_data)
+        reencrypted = self._cipher.encrypt(plaintext, associated_data=associated_data)
+        fd, tmp_name = tempfile.mkstemp(prefix=".rotate_", dir=str(path.parent))
+        tmp_path = Path(tmp_name)
+        try:
+            with os.fdopen(fd, "wb") as handle:
+                handle.write(reencrypted)
+                handle.flush()
+            os.chmod(tmp_path, 0o600)
+            os.replace(tmp_path, path)
+            os.chmod(path, 0o600)
+        except Exception:
+            tmp_path.unlink(missing_ok=True)
+            raise
+        return self._cipher.active_key_id
 
     def delete_object(self, storage_key: str) -> None:
         path = self.resolve_path(storage_key)
-        if path.exists():
-            path.unlink()
+        _scrub_and_unlink(path)
 
     def health_check(self) -> tuple[bool, str]:
         """Verify document storage root is writable and report free capacity without leaking paths."""

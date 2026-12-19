@@ -25,7 +25,7 @@ from app.ai.security import (
 )
 from app.ai.storage import AntivirusScanResult, ClamAVScanner, LocalFilesystemStorageAdapter
 from app.core.config import AppSettings
-from app.core.exceptions import PolicyViolationError, ServiceUnavailableError
+from app.core.exceptions import ConfigurationError, PolicyViolationError, ServiceUnavailableError
 from app.db.session import tenant_session
 from app.main import create_app
 from tests.test_phase3_auth_and_sessions import _create_verified_user
@@ -438,3 +438,125 @@ def test_prompt_injection_isolation_tool_blocking_and_external_consent_controls(
         assert proc.json()["data"]["job"]["status"] == "failed"
         assert proc.json()["data"]["extraction_run_id"] is None
         assert cli.get(f"/api/v1/ai/documents/{doc_id}/ocr").status_code == 404
+
+
+def test_f04_document_encryption_at_rest_aad_rotation_and_fail_closed(
+    app_engine,
+    app_session_factory,
+    seeded_tenants: SeededTenants,
+    tmp_path: Path,
+):
+    """F-04: uploaded bytes, staging files, key rotation, AAD binding, and fail-closed production key checks."""
+    key_v1 = base64.urlsafe_b64encode(b"doc-key-v1-32-bytes-material!!!!").decode("ascii")
+    key_v2 = base64.urlsafe_b64encode(b"doc-key-v2-32-bytes-material!!!!").decode("ascii")
+
+    # Staging/production storage initialization must fail closed without explicit key material
+    with pytest.raises(ConfigurationError):
+        LocalFilesystemStorageAdapter(tmp_path / "fail_closed", env="production")
+
+    storage = LocalFilesystemStorageAdapter(
+        tmp_path / "enc_store",
+        key_material=key_v1,
+        key_id="doc-v1",
+        keyring={"doc-v1": key_v1},
+        env="production",
+    )
+    key_path = storage.allocate_key(firm_id=seeded_tenants.firm_a_id, client_id=seeded_tenants.client_a_id)
+    staging = storage.create_staging_file()
+    secret_payload = b"CONFIDENTIAL LEDGER EXTRACT 2026-Q4\nTotal: 9950.00\n"
+    storage.write_encrypted_staging(staging, secret_payload)
+    # Plaintext never written to staging disk
+    assert b"CONFIDENTIAL LEDGER" not in staging.read_bytes()
+
+    aad = f"firm={seeded_tenants.firm_a_id}:client={seeded_tenants.client_a_id}:sha256=test"
+    committed = storage.commit_staging_file(staging, key_path, associated_data=aad)
+    disk_bytes = committed.read_bytes()
+    assert disk_bytes.startswith(b"CVDOC1\x00\x01")
+    assert b"CONFIDENTIAL LEDGER" not in disk_bytes
+
+    # Decrypt succeeds with matching AAD and fails with mismatched AAD
+    assert storage.read_bytes(key_path, max_bytes=4096, associated_data=aad) == secret_payload
+    with pytest.raises(PolicyViolationError):
+        storage.read_bytes(key_path, max_bytes=4096, associated_data="wrong-firm-aad")
+
+    # Key rotation re-encrypts ciphertext under v2 without losing plaintext fidelity
+    rotated_storage = LocalFilesystemStorageAdapter(
+        tmp_path / "enc_store",
+        key_material=key_v2,
+        key_id="doc-v2",
+        keyring={"doc-v1": key_v1, "doc-v2": key_v2},
+        env="production",
+    )
+    new_key_id = rotated_storage.rotate_object_key(key_path, associated_data=aad)
+    assert new_key_id == "doc-v2"
+    v2_only_storage = LocalFilesystemStorageAdapter(
+        tmp_path / "enc_store",
+        key_material=key_v2,
+        key_id="doc-v2",
+        keyring={"doc-v2": key_v2},
+        env="production",
+    )
+    assert v2_only_storage.read_bytes(key_path, max_bytes=4096, associated_data=aad) == secret_payload
+
+    # End-to-end upload encrypts stored blob & persists active key ID without leaving staging files
+    app = _make_app(
+        app_engine,
+        tmp_path / "app_enc",
+        av_scanner=_StubAvScanner(
+            AntivirusScanResult(status="clean", detail="Clean", engine_name="stub")
+        ),
+    )
+    prep_email = f"f04-enc-{uuid.uuid4().hex[:6]}@firm-a.test"
+    pw = "StrongF04Pass!123"
+    _create_verified_user(
+        app_session_factory,
+        email=prep_email,
+        password=pw,
+        firm_id=seeded_tenants.firm_a_id,
+        role_id=ROLE_PREPARER,
+    )
+    with TestClient(app) as cli:
+        hdrs = _login(cli, email=prep_email, password=pw, firm_id=seeded_tenants.firm_a_id)
+        marker = f"SENSITIVE-F04-{uuid.uuid4()}".encode("utf-8")
+        up = cli.post(
+            "/api/v1/documents/upload",
+            params={"client_id": str(seeded_tenants.client_a_id), "document_category": "purchase_invoice"},
+            headers={**hdrs, "X-Filename": "secret.txt", "Content-Type": "text/plain"},
+            content=marker,
+        )
+        assert up.status_code == 201
+        doc_row = up.json()["data"]
+        assert "storage_key" not in doc_row
+        client_dir = (
+            app.state.container.storage_adapter.root
+            / "firms"
+            / str(seeded_tenants.firm_a_id)
+            / "clients"
+            / str(seeded_tenants.client_a_id)
+        )
+        stored_files = list(client_dir.iterdir())
+        assert len(stored_files) == 1
+        assert marker not in stored_files[0].read_bytes()
+        assert stored_files[0].read_bytes().startswith(b"CVDOC1\x00\x01")
+        assert list((app.state.container.storage_adapter.root / ".staging").glob("*")) == []
+
+    # Metadata-only DocumentRepository.register() must record NONE rather than falsifying AES-256-GCM
+    from app.repositories.documents import DocumentRepository
+
+    with tenant_session(app_session_factory, seeded_tenants.firm_a_id) as ts:
+        meta_doc = DocumentRepository(ts, seeded_tenants.firm_a_id).register(
+            client_id=seeded_tenants.client_a_id,
+            period_id=seeded_tenants.period_a_id,
+            storage_backend="configurable_fs",
+            storage_key="meta/only.txt",
+            original_filename="meta.txt",
+            mime_type="text/plain",
+            byte_size=12,
+            sha256_digest="b" * 64,
+            encryption_key_id="none",
+            uploaded_by_membership_id=seeded_tenants.preparer_membership_a_id,
+            processing_status="registered",
+            legal_hold=False,
+        )
+        assert meta_doc.encryption_algo == "NONE"
+        ts.rollback()

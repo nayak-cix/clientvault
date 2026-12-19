@@ -5,18 +5,22 @@ from __future__ import annotations
 import uuid
 from datetime import datetime, timezone
 
+from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, sessionmaker
 
-from app.core.exceptions import ConflictError, NotFoundError
+from app.core.exceptions import ConflictError, NotFoundError, PolicyViolationError
+from app.db.models.fx_accounting import FxRevaluationRun
 from app.db.session import tenant_session
 from app.repositories.clients import ClientRepository
+from app.repositories.fx_policy import FxPolicyRepository
 from app.repositories.idempotency import (
     IdempotencyRepository,
     canonical_request_hash,
     validate_idempotency_key,
 )
 from app.repositories.periods import PeriodRepository
+from app.services.fx_revaluation_service import FxRevaluationService
 from app.schemas.periods import (
     PeriodCloseRequest,
     PeriodCreateRequest,
@@ -25,6 +29,7 @@ from app.schemas.periods import (
     PeriodUpdateRequest,
 )
 from app.security.audit import AuditService
+from app.services._fx_governance import assert_client_abac, should_enforce_client_abac
 from app.services.auth_service import AuthContext
 from app.services.authorization_service import AuthorizationService
 
@@ -71,6 +76,7 @@ class PeriodService:
                 )
                 if client is None:
                     raise NotFoundError("Client was not found")
+                assert_client_abac(ts, ctx, firm_id, client.id, require_write=True)
                 if client.status in ("archived", "inactive"):
                     raise ConflictError(
                         "Cannot create accounting periods for inactive or archived clients"
@@ -134,6 +140,7 @@ class PeriodService:
             period = PeriodRepository(ts, firm_id).get_by_id(period_id)
             if period is None:
                 raise NotFoundError("Accounting period was not found")
+            assert_client_abac(ts, ctx, firm_id, period.client_id, require_write=False)
             return PeriodResponse.model_validate(period)
 
     def list_periods(
@@ -152,6 +159,9 @@ class PeriodService:
         assert firm_id is not None
 
         with tenant_session(self._session_factory, firm_id) as ts:
+            enforce_abac = should_enforce_client_abac(ts, ctx, firm_id)
+            if client_id is not None:
+                assert_client_abac(ts, ctx, firm_id, client_id, require_write=False)
             items, total = PeriodRepository(ts, firm_id).list_paginated(
                 offset=offset,
                 limit=limit,
@@ -159,6 +169,8 @@ class PeriodService:
                 close_status=close_status,
                 sort_by=sort_by,
                 sort_order=sort_order,
+                enforce_client_grants=enforce_abac,
+                actor_membership_id=ctx.active_membership_id,
             )
             return [PeriodResponse.model_validate(p) for p in items], total
 
@@ -178,6 +190,7 @@ class PeriodService:
             period = repo.get_by_id(period_id, for_update=True)
             if period is None:
                 raise NotFoundError("Accounting period was not found")
+            assert_client_abac(ts, ctx, firm_id, period.client_id, require_write=True)
             if period.close_status == "closed":
                 raise ConflictError("Closed accounting period cannot be modified")
             if period.version != payload.version:
@@ -231,10 +244,46 @@ class PeriodService:
             period = PeriodRepository(ts, firm_id).get_by_id(period_id, for_update=True)
             if period is None:
                 raise NotFoundError("Accounting period was not found")
+            assert_client_abac(ts, ctx, firm_id, period.client_id, require_write=True)
             if period.close_status == "closed":
                 raise ConflictError("Accounting period is already closed")
             if period.version != payload.version:
                 raise ConflictError("Accounting period version conflict")
+
+            # D9: Policy-gated period-close FX revaluation readiness check
+            client = ClientRepository(ts, firm_id).get_by_id(period.client_id)
+            policy = FxPolicyRepository(ts, firm_id).get_effective_policy(period.client_id)
+            require_reval = policy.require_revaluation_before_close if policy is not None else False
+            fx_close_warning: str | None = None
+            if client is not None:
+                revaluable, unclassified = FxRevaluationService.find_open_foreign_monetary_balances(
+                    ts,
+                    firm_id=firm_id,
+                    client_id=period.client_id,
+                    as_of_date=period.end_date,
+                    functional_currency=client.functional_currency,
+                )
+                if revaluable or unclassified:
+                    posted_reval = ts.execute(
+                        select(FxRevaluationRun.id).where(
+                            FxRevaluationRun.firm_id == firm_id,
+                            FxRevaluationRun.client_id == period.client_id,
+                            FxRevaluationRun.period_id == period.id,
+                            FxRevaluationRun.valuation_date == period.end_date,
+                            FxRevaluationRun.status == "posted",
+                        )
+                    ).scalars().first()
+                    if posted_reval is None:
+                        if require_reval:
+                            raise PolicyViolationError(
+                                f"Cannot close period '{period.period_code}': open foreign-currency monetary balances "
+                                "or unclassified foreign accounts exist without a posted period-end FX revaluation run "
+                                f"as of {period.end_date.isoformat()} (entity policy require_revaluation_before_close=true)."
+                            )
+                        fx_close_warning = (
+                            f"Closed with {len(revaluable)} un-revalued foreign monetary balance(s) "
+                            f"and {len(unclassified)} unclassified foreign account(s)"
+                        )
 
             prev_status = period.close_status
             period.close_status = "closed"
@@ -257,6 +306,8 @@ class PeriodService:
                 new_state_ref={
                     "close_status": "closed",
                     "version": period.version,
+                    "require_revaluation_before_close": require_reval,
+                    **({"fx_close_warning": fx_close_warning} if fx_close_warning else {}),
                 },
             )
             return PeriodResponse.model_validate(period)
@@ -276,6 +327,7 @@ class PeriodService:
             period = PeriodRepository(ts, firm_id).get_by_id(period_id, for_update=True)
             if period is None:
                 raise NotFoundError("Accounting period was not found")
+            assert_client_abac(ts, ctx, firm_id, period.client_id, require_write=True)
             if period.close_status != "closed":
                 raise ConflictError("Only closed accounting periods can be reopened")
             if period.version != payload.version:

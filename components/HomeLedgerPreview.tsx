@@ -1,6 +1,7 @@
 'use client';
 
 import { useState } from 'react';
+import styles from './HomeLedgerPreview.module.css';
 
 type PreviewTabKey = 'reconciliation' | 'exceptions' | 'close';
 
@@ -148,27 +149,27 @@ export default function HomeLedgerPreview() {
 
   return (
     <div
-      className="cv-preview-frame"
+      className={styles.frame}
       role="region"
       aria-label="Illustrative ClientVault financial operations workbench preview"
     >
-      <div className="cv-preview-window">
-        <div className="cv-preview-header">
+      <div className={styles.window}>
+        <div className={styles.header}>
           <div>
-            <strong className="cv-preview-title">{current.heading}</strong>
-            <span className="cv-preview-sub">{current.subheading}</span>
+            <strong className={styles.title}>{current.heading}</strong>
+            <span className={styles.sub}>{current.subheading}</span>
           </div>
           <span className="cv-demo-badge">Illustrative view</span>
         </div>
 
-        <div className="cv-preview-tabs" role="tablist" aria-label="Workbench preview workspaces">
+        <div className={styles.tabs} role="tablist" aria-label="Workbench preview workspaces">
           {previewTabs.map((tab) => (
             <button
               key={tab.key}
               type="button"
               role="tab"
               aria-selected={activeKey === tab.key}
-              className={`cv-preview-tab${activeKey === tab.key ? ' is-active' : ''}`}
+              className={`${styles.tab}${activeKey === tab.key ? ` ${styles.tabActive}` : ''}`}
               onClick={() => setActiveKey(tab.key)}
             >
               {tab.label}
@@ -176,36 +177,36 @@ export default function HomeLedgerPreview() {
           ))}
         </div>
 
-        <div className="cv-preview-metrics">
+        <div className={styles.metrics}>
           {current.metrics.map((m) => (
-            <div key={m.label} className="cv-preview-metric">
+            <div key={m.label} className={styles.metric}>
               <span>{m.label}</span>
               <strong>{m.value}</strong>
             </div>
           ))}
         </div>
 
-        <div className="cv-preview-rows" role="tabpanel">
+        <div className={styles.rows} role="tabpanel">
           {current.rows.map((row) => (
-            <div key={row.title} className="cv-preview-row">
+            <div key={row.title} className={styles.row}>
               <div>
                 <strong>{row.title}</strong>
                 <small>{row.subtitle}</small>
               </div>
-              <div className="cv-preview-row-right">
-                <span className="cv-preview-amount">{row.amount}</span>
+              <div className={styles.rowRight}>
+                <span className={styles.amount}>{row.amount}</span>
                 <span className={`cv-pill ${row.pillClass}`}>{row.pillText}</span>
               </div>
             </div>
           ))}
         </div>
 
-        <div className={`cv-preview-trace${current.isAi ? ' is-ai' : ''}`}>
+        <div className={`${styles.trace}${current.isAi ? ` ${styles.traceAi}` : ''}`}>
           <strong>{current.traceTitle}</strong>
           <span>{current.traceBody}</span>
         </div>
 
-        <div className="cv-preview-foot">
+        <div className={styles.foot}>
           <span>Chronological audit log active</span>
           <span>Authorised human sign-off required</span>
         </div>

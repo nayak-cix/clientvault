@@ -16,6 +16,7 @@ from app.db.models.operations import (
     EvidenceLink,
     ExceptionRecord,
 )
+from app.db.models.rag import ClientAccessGrant
 from app.repositories.base import TenantScopedRepository
 
 _EXCEPTION_SORT_COLUMNS = {
@@ -93,6 +94,8 @@ class ExceptionRepository(TenantScopedRepository[ExceptionRecord]):
         status: str | None = None,
         sort_by: str = "ageing_started_at",
         sort_order: str = "desc",
+        enforce_client_grants: bool = False,
+        actor_membership_id: uuid.UUID | None = None,
     ) -> tuple[list[ExceptionRecord], int]:
         if sort_by not in _EXCEPTION_SORT_COLUMNS:
             raise ValidationError(f"Unsupported sort_by field '{sort_by}'")
@@ -110,6 +113,18 @@ class ExceptionRepository(TenantScopedRepository[ExceptionRecord]):
             base = base.where(ExceptionRecord.classification == classification)
         if status is not None:
             base = base.where(ExceptionRecord.status == status)
+        if enforce_client_grants:
+            if actor_membership_id is None:
+                return [], 0
+            base = base.where(
+                select(ClientAccessGrant.id)
+                .where(
+                    ClientAccessGrant.firm_id == self.firm_id,
+                    ClientAccessGrant.membership_id == actor_membership_id,
+                    ClientAccessGrant.client_id == ExceptionRecord.client_id,
+                )
+                .exists()
+            )
 
         total = int(
             self.session.execute(

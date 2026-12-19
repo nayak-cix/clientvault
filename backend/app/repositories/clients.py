@@ -9,8 +9,23 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.core.exceptions import ValidationError
-from app.db.models.accounting import AccountingPeriod, Client, FinancialAccount, Transaction
+from app.db.models.accounting import (
+    AccountingPeriod,
+    ChartOfAccount,
+    Client,
+    FinancialAccount,
+    JournalEntry,
+    LedgerEntry,
+    Transaction,
+)
+from app.db.models.fx import FxTranslationSnapshot
+from app.db.models.fx_accounting import (
+    FxRevaluationRun,
+    PresentationTranslationRun,
+    SettlementAllocation,
+)
 from app.db.models.operations import ExceptionRecord
+from app.db.models.rag import ClientAccessGrant
 from app.repositories.base import TenantScopedRepository
 
 _CLIENT_SORT_COLUMNS = {
@@ -63,6 +78,8 @@ class ClientRepository(TenantScopedRepository[Client]):
         search: str | None = None,
         sort_by: str = "created_at",
         sort_order: str = "desc",
+        enforce_client_grants: bool = False,
+        actor_membership_id: uuid.UUID | None = None,
     ) -> tuple[list[Client], int]:
         if sort_by not in _CLIENT_SORT_COLUMNS:
             raise ValidationError(f"Unsupported sort_by field '{sort_by}'")
@@ -77,6 +94,19 @@ class ClientRepository(TenantScopedRepository[Client]):
             base = base.where(
                 Client.legal_name.ilike(term) | Client.client_code.ilike(term)
             )
+        if enforce_client_grants:
+            if actor_membership_id is None:
+                return [], 0
+            grant_exists = (
+                select(ClientAccessGrant.id)
+                .where(
+                    ClientAccessGrant.firm_id == self.firm_id,
+                    ClientAccessGrant.membership_id == actor_membership_id,
+                    ClientAccessGrant.client_id == Client.id,
+                )
+                .exists()
+            )
+            base = base.where(grant_exists)
 
         total = int(
             self.session.execute(
@@ -146,4 +176,124 @@ class ClientRepository(TenantScopedRepository[Client]):
             "open_exceptions_count": open_exceptions,
             "transactions_count": tx_count,
             "last_reconciled_at": last_recon,
+        }
+
+    def get_currency_governance_snapshot(self, client_id: uuid.UUID) -> dict[str, object]:
+        posted_tx_count = int(
+            self.session.execute(
+                select(func.count())
+                .select_from(Transaction)
+                .where(
+                    Transaction.firm_id == self.firm_id,
+                    Transaction.client_id == client_id,
+                    Transaction.status.in_(("posted", "reconciled", "reversed")),
+                )
+            ).scalar_one()
+        )
+        draft_tx_count = int(
+            self.session.execute(
+                select(func.count())
+                .select_from(Transaction)
+                .where(
+                    Transaction.firm_id == self.firm_id,
+                    Transaction.client_id == client_id,
+                    Transaction.status == "imported",
+                )
+            ).scalar_one()
+        )
+        ledger_count = int(
+            self.session.execute(
+                select(func.count())
+                .select_from(LedgerEntry)
+                .where(
+                    LedgerEntry.firm_id == self.firm_id,
+                    LedgerEntry.client_id == client_id,
+                )
+            ).scalar_one()
+        )
+        fx_snapshot_count = int(
+            self.session.execute(
+                select(func.count())
+                .select_from(FxTranslationSnapshot)
+                .where(
+                    FxTranslationSnapshot.firm_id == self.firm_id,
+                    FxTranslationSnapshot.client_id == client_id,
+                )
+            ).scalar_one()
+        )
+        journal_count = int(
+            self.session.execute(
+                select(func.count())
+                .select_from(JournalEntry)
+                .where(
+                    JournalEntry.firm_id == self.firm_id,
+                    JournalEntry.client_id == client_id,
+                )
+            ).scalar_one()
+        )
+        fx_reval_count = int(
+            self.session.execute(
+                select(func.count())
+                .select_from(FxRevaluationRun)
+                .where(
+                    FxRevaluationRun.firm_id == self.firm_id,
+                    FxRevaluationRun.client_id == client_id,
+                )
+            ).scalar_one()
+        )
+        settlement_count = int(
+            self.session.execute(
+                select(func.count())
+                .select_from(SettlementAllocation)
+                .where(
+                    SettlementAllocation.firm_id == self.firm_id,
+                    SettlementAllocation.client_id == client_id,
+                )
+            ).scalar_one()
+        )
+        translation_count = int(
+            self.session.execute(
+                select(func.count())
+                .select_from(PresentationTranslationRun)
+                .where(
+                    PresentationTranslationRun.firm_id == self.firm_id,
+                    PresentationTranslationRun.client_id == client_id,
+                )
+            ).scalar_one()
+        )
+        coa_currencies = sorted(
+            self.session.execute(
+                select(ChartOfAccount.currency)
+                .distinct()
+                .where(
+                    ChartOfAccount.firm_id == self.firm_id,
+                    ChartOfAccount.client_id == client_id,
+                )
+            )
+            .scalars()
+            .all()
+        )
+        fa_currencies = sorted(
+            self.session.execute(
+                select(FinancialAccount.currency)
+                .distinct()
+                .where(
+                    FinancialAccount.firm_id == self.firm_id,
+                    FinancialAccount.client_id == client_id,
+                )
+            )
+            .scalars()
+            .all()
+        )
+        return {
+            "posted_transactions_count": posted_tx_count,
+            "draft_transactions_count": draft_tx_count,
+            "ledger_entries_count": ledger_count,
+            "journal_entries_count": journal_count,
+            "fx_revaluation_runs_count": fx_reval_count,
+            "settlement_allocations_count": settlement_count,
+            "presentation_translation_runs_count": translation_count,
+            "fx_snapshots_count": fx_snapshot_count,
+            "coa_currencies": coa_currencies,
+            "financial_account_currencies": fa_currencies,
         }

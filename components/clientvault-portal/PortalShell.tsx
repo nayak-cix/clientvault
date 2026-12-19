@@ -7,6 +7,14 @@ import styles from './portal.module.css';
 import ClientVaultLogo from '@/components/ClientVaultLogo';
 import FirmAccessView from './FirmAccessView';
 import InvestigationPanel from './InvestigationPanel';
+import FxAccountingPanel from './FxAccountingPanel';
+import AiApprovalsPanel from './ai/AiApprovalsPanel';
+import AiEvaluationPanel from './ai/AiEvaluationPanel';
+import AiKnowledgePanel from './ai/AiKnowledgePanel';
+import AiObservabilityPanel from './ai/AiObservabilityPanel';
+import AiToolsPanel from './ai/AiToolsPanel';
+import AiWorkflowsPanel from './ai/AiWorkflowsPanel';
+import { WorkflowType } from '@/lib/ai-api';
 import {
   AuditEvent,
   ClientEntity,
@@ -28,6 +36,7 @@ import {
   ApiError,
   ApiExceptionRecord,
   ApiExceptionStatus,
+  ApiFirmCurrencySettings,
   ApiPeriodRecord,
   ApiReconciliationRunRecord,
   BackendUnavailableError,
@@ -38,6 +47,7 @@ import {
   fetchCurrentUser,
   fetchExceptionActivity,
   fetchExceptions,
+  fetchFirmSettings,
   fetchMemberships,
   fetchPeriods,
   fetchReconciliationRuns,
@@ -46,6 +56,7 @@ import {
   transitionExceptionStatus,
   updateExceptionMetadata,
 } from '@/lib/api';
+import { formatCurrencyAmount, groupExposureByCurrency } from '@/lib/currency';
 
 export function FirmLogin() {
   return <FirmAccessView />;
@@ -163,6 +174,8 @@ function mapViewParam(raw: string | null): WorkbenchView {
   switch (raw) {
     case 'clients':
       return 'clients';
+    case 'fx':
+      return 'fx';
     case 'exceptions':
       return 'exceptions';
     case 'reconciliation':
@@ -172,16 +185,25 @@ function mapViewParam(raw: string | null): WorkbenchView {
     case 'reports':
     case 'audit':
       return 'audit';
+    case 'ai-knowledge':
+      return 'ai-knowledge';
+    case 'ai-tools':
+      return 'ai-tools';
+    case 'ai-workflows':
+      return 'ai-workflows';
+    case 'ai-approvals':
+      return 'ai-approvals';
+    case 'ai-evaluation':
+      return 'ai-evaluation';
+    case 'ai-observability':
+      return 'ai-observability';
     default:
       return 'overview';
   }
 }
 
-function formatAmount(value: number, currency = 'INR'): string {
-  if (currency === 'INR') {
-    return `₹ ${value.toLocaleString('en-IN')}`;
-  }
-  return `${currency} ${value.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+function formatAmount(value: number, currency?: string | null): string {
+  return formatCurrencyAmount(value, currency);
 }
 
 function initialsOf(name: string): string {
@@ -245,12 +267,21 @@ export function Dashboard() {
   const [mode, setMode] = useState<'live' | 'demo'>('demo');
   const [currentUser, setCurrentUser] = useState<CurrentUserResponse | null>(null);
   const [memberships, setMemberships] = useState<MembershipItemResponse[]>([]);
+  const [firmSettings, setFirmSettings] = useState<ApiFirmCurrencySettings | null>(null);
 
   const [clients, setClients] = useState<ClientEntity[]>(INITIAL_CLIENTS);
+  const [livePeriods, setLivePeriods] = useState<ApiPeriodRecord[]>([]);
   const [exceptions, setExceptions] = useState<ExceptionItem[]>(INITIAL_EXCEPTIONS);
   const [reconciliations, setReconciliations] = useState<ReconciliationRow[]>(INITIAL_RECONCILIATIONS);
   const [auditLog, setAuditLog] = useState<AuditEvent[]>(INITIAL_AUDIT_LOG);
   const [liveMetaByRef, setLiveMetaByRef] = useState<Record<string, LiveExceptionMeta>>({});
+
+  // Cross-module AI navigation state
+  const [prefillRagQuery, setPrefillRagQuery] = useState<string>('');
+  const [prefillWorkflowType, setPrefillWorkflowType] = useState<WorkflowType | undefined>(undefined);
+  const [prefillWorkflowClientId, setPrefillWorkflowClientId] = useState<string | undefined>(undefined);
+  const [prefillWorkflowExceptionUuid, setPrefillWorkflowExceptionUuid] = useState<string | undefined>(undefined);
+  const [prefillTraceWorkflowId, setPrefillTraceWorkflowId] = useState<string>('');
 
   const [selectedId, setSelectedId] = useState<string | null>('EX-2048');
   const [selectedBulkIds, setSelectedBulkIds] = useState<string[]>([]);
@@ -267,7 +298,7 @@ export function Dashboard() {
     setIsLoading(true);
     setErrorMessage(null);
     try {
-      const [user, firmMemberships, apiClients, apiPeriods, apiExceptions, apiRuns] =
+      const [user, firmMemberships, apiClients, apiPeriods, apiExceptions, apiRuns, apiFirmSettings] =
         await Promise.all([
           fetchCurrentUser(),
           fetchMemberships().catch(() => [] as MembershipItemResponse[]),
@@ -275,7 +306,9 @@ export function Dashboard() {
           fetchPeriods(),
           fetchExceptions(),
           fetchReconciliationRuns(),
+          fetchFirmSettings().catch(() => null),
         ]);
+      setFirmSettings(apiFirmSettings);
 
       const clientMap = new Map<string, ApiClientRecord>(apiClients.map((c) => [c.id, c]));
       const periodMap = new Map<string, ApiPeriodRecord>(apiPeriods.map((p) => [p.id, p]));
@@ -338,7 +371,7 @@ export function Dashboard() {
           sourceAccount: ex.financial_account_id ? `Account ${ex.financial_account_id.slice(0, 8)}` : 'General ledger',
           transactionRef: ex.transaction_id ? `TX-${ex.transaction_id.slice(0, 8)}` : ex.exception_ref,
           period: period?.period_name || 'Active period',
-          currency: 'INR',
+          currency: ex.currency,
           amountValue: impactNum,
           amountFormatted: formatAmount(impactNum, ex.currency),
           materiality: ex.materiality === 'material' ? 'Material' : 'Standard',
@@ -393,6 +426,7 @@ export function Dashboard() {
       setCurrentUser(user);
       setMemberships(firmMemberships);
       setClients(mappedClients);
+      setLivePeriods(apiPeriods);
       setExceptions(mappedExceptions);
       setReconciliations(mappedRuns);
       setLiveMetaByRef(metaRecord);
@@ -603,7 +637,10 @@ export function Dashboard() {
 
   const unresolvedItems = exceptions.filter((e) => e.status !== 'Approved');
   const pendingApprovalItems = exceptions.filter((e) => e.status === 'Reviewed');
-  const unresolvedExposure = unresolvedItems.reduce((sum, e) => sum + e.amountValue, 0);
+  const unresolvedExposureByCurrency = useMemo(
+    () => groupExposureByCurrency(unresolvedItems),
+    [unresolvedItems]
+  );
   const blockerEntities = clients.filter(
     (c) => c.tone === 'danger' || c.tone === 'warning'
   );
@@ -656,6 +693,58 @@ export function Dashboard() {
           name: 'Client Entities',
           icon: 'clients',
           href: '/dashboard?view=clients',
+        },
+        {
+          id: 'fx',
+          name: 'FX & Journals',
+          icon: 'reconciliation',
+          href: '/dashboard?view=fx',
+        },
+      ],
+    },
+    {
+      label: 'AI Intelligence',
+      items: [
+        {
+          id: 'ai-knowledge',
+          name: 'Knowledge & RAG',
+          icon: 'search',
+          href: '/dashboard?view=ai-knowledge',
+        },
+        {
+          id: 'ai-workflows',
+          name: 'Agent Workflows',
+          icon: 'refresh',
+          href: '/dashboard?view=ai-workflows',
+        },
+        {
+          id: 'ai-tools',
+          name: 'Governed Tools',
+          icon: 'reconciliation',
+          href: '/dashboard?view=ai-tools',
+        },
+      ],
+    },
+    {
+      label: 'AI Governance & Eval',
+      items: [
+        {
+          id: 'ai-approvals',
+          name: 'HITL Approvals',
+          icon: 'check',
+          href: '/dashboard?view=ai-approvals',
+        },
+        {
+          id: 'ai-evaluation',
+          name: 'LLM Evaluation',
+          icon: 'reports',
+          href: '/dashboard?view=ai-evaluation',
+        },
+        {
+          id: 'ai-observability',
+          name: 'Traces & Cost',
+          icon: 'clock',
+          href: '/dashboard?view=ai-observability',
         },
       ],
     },
@@ -922,10 +1011,21 @@ export function Dashboard() {
     close: 'Review & Approval',
     audit: 'Audit & Control',
     clients: 'Client Entities',
+    fx: 'IAS 21 FX & Functional-Currency Journals',
+    'ai-knowledge': 'AI Knowledge & Grounded RAG',
+    'ai-tools': 'Governed AI Tool Execution',
+    'ai-workflows': 'Agentic Workflows & Orchestration',
+    'ai-approvals': 'AI HITL Approval Queue',
+    'ai-evaluation': 'LLM Evaluation & Regression Gates',
+    'ai-observability': 'AI Execution Traces & Cost Telemetry',
   };
+
+  const isAiView = view.startsWith('ai-');
 
   const activeFirmMembership =
     memberships.find((m) => m.firm_id === currentUser?.active_firm_id) ?? memberships[0];
+  const activeMembershipId =
+    mode === 'live' ? activeFirmMembership?.membership_id ?? null : null;
   const activeFirmLabel =
     mode === 'live'
       ? activeFirmMembership?.firm_legal_name || 'Firm Workspace'
@@ -1087,7 +1187,7 @@ export function Dashboard() {
             </span>
             <span>
               {mode === 'live'
-                ? `Connected to ${activeFirmLabel} · Role: ${currentUser?.active_role_code ?? 'Verified'}`
+                ? `Connected to ${activeFirmLabel} · Role: ${currentUser?.active_role_code ?? 'Verified'}${firmSettings ? ` · Base currency: ${firmSettings.base_currency}` : ''}`
                 : 'Illustrative accounting dataset · Period: Dec 2026 (as of 08 Dec 2026) · Currency: INR (₹)'}
             </span>
           </div>
@@ -1154,6 +1254,15 @@ export function Dashboard() {
                   Close readiness
                   <span>{pendingApprovalItems.length}</span>
                 </button>
+                <button
+                  type="button"
+                  className={`${styles.workspaceSegmentBtn} ${
+                    isAiView ? styles.workspaceSegmentBtnActive : ''
+                  }`}
+                  onClick={() => switchView('ai-workflows', '/dashboard?view=ai-workflows')}
+                >
+                  AI Intelligence
+                </button>
               </div>
               <span className={styles.workspacePolicyTag}>
                 Human sign-off mandatory
@@ -1161,10 +1270,11 @@ export function Dashboard() {
             </div>
 
             {/* Compact Financial Close Control Strip */}
-            <section
-              className={styles.controlSummaryStrip}
-              aria-label="Financial close control status"
-            >
+            {!isAiView && view !== 'fx' && (
+              <section
+                className={styles.controlSummaryStrip}
+                aria-label="Financial close control status"
+              >
               <div className={styles.summaryCell}>
                 <span>Close period</span>
                 <strong>{mode === 'live' ? 'Active' : 'Dec 2026'}</strong>
@@ -1179,7 +1289,11 @@ export function Dashboard() {
                 <span>Unresolved exceptions</span>
                 <strong className={styles.tabular}>{unresolvedItems.length}</strong>
                 <small className={styles.tabular}>
-                  {formatAmount(unresolvedExposure)} total exposure
+                  {unresolvedExposureByCurrency.length === 0
+                    ? 'No open exposure'
+                    : unresolvedExposureByCurrency
+                        .map((group) => `${group.currency}: ${group.formatted}`)
+                        .join(' · ')}
                 </small>
               </div>
               <div className={styles.summaryCell}>
@@ -1193,6 +1307,7 @@ export function Dashboard() {
                 <small>{blockerEntities.length > 0 ? 'Attention required' : 'No active blockers'}</small>
               </div>
             </section>
+            )}
 
             {isLoading ? (
               <div className={styles.loadingState} role="status">
@@ -1783,6 +1898,74 @@ export function Dashboard() {
                     </div>
                   </section>
                 )}
+                {/* Phase 5 Integrated AI Intelligence, Tools, Agents, HITL, Eval & Observability Views */}
+                {view === 'ai-knowledge' && (
+                  <AiKnowledgePanel
+                    mode={mode}
+                    clients={clients}
+                    initialQuery={prefillRagQuery}
+                  />
+                )}
+
+                {view === 'ai-tools' && (
+                  <AiToolsPanel
+                    mode={mode}
+                    clients={clients}
+                    onNavigateApprovals={() =>
+                      switchView('ai-approvals', '/dashboard?view=ai-approvals')
+                    }
+                  />
+                )}
+
+                {view === 'ai-workflows' && (
+                  <AiWorkflowsPanel
+                    mode={mode}
+                    clients={clients}
+                    periods={livePeriods}
+                    exceptions={exceptions}
+                    exceptionUuidByRef={Object.fromEntries(
+                      Object.entries(liveMetaByRef).map(([ref, m]) => [ref, m.uuid])
+                    )}
+                    activeRoleCode={currentUser?.active_role_code ?? null}
+                    initialWorkflowType={prefillWorkflowType}
+                    initialClientId={prefillWorkflowClientId}
+                    initialExceptionUuid={prefillWorkflowExceptionUuid}
+                    onInspectTraces={(wfId) => {
+                      setPrefillTraceWorkflowId(wfId);
+                      switchView('ai-observability', '/dashboard?view=ai-observability');
+                    }}
+                  />
+                )}
+
+                {view === 'ai-approvals' && (
+                  <AiApprovalsPanel
+                    mode={mode}
+                    activeMembershipId={activeMembershipId}
+                    activeRoleCode={currentUser?.active_role_code ?? null}
+                  />
+                )}
+
+                {view === 'ai-evaluation' && <AiEvaluationPanel mode={mode} />}
+
+                {view === 'fx' && (
+                  <FxAccountingPanel
+                    mode={mode}
+                    clients={clients.map((c) => ({ id: c.id, name: c.name }))}
+                    periods={livePeriods.map((p) => ({
+                      id: p.id,
+                      client_id: p.client_id,
+                      period_code: p.period_code,
+                      period_name: p.period_name,
+                    }))}
+                  />
+                )}
+
+                {view === 'ai-observability' && (
+                  <AiObservabilityPanel
+                    mode={mode}
+                    initialWorkflowRunId={prefillTraceWorkflowId}
+                  />
+                )}
               </>
             )}
 
@@ -1796,17 +1979,29 @@ export function Dashboard() {
             </footer>
           </div>
 
-          <InvestigationPanel
-            item={selectedException}
-            role={effectiveRole}
-            isLiveMode={mode === 'live'}
-            auditEvents={auditLog}
-            busy={actionBusy}
-            onClose={() => setSelectedId(null)}
-            onAssign={handleAssign}
-            onClassify={handleClassify}
-            onAction={handleExceptionAction}
-          />
+          {!isAiView && view !== 'fx' && (
+            <InvestigationPanel
+              item={selectedException}
+              role={effectiveRole}
+              isLiveMode={mode === 'live'}
+              auditEvents={auditLog}
+              busy={actionBusy}
+              onClose={() => setSelectedId(null)}
+              onAssign={handleAssign}
+              onClassify={handleClassify}
+              onLaunchAiInvestigation={(item) => {
+                setPrefillWorkflowType('financial_investigation');
+                setPrefillWorkflowClientId(item.clientId);
+                setPrefillWorkflowExceptionUuid(liveMetaByRef[item.id]?.uuid);
+                switchView('ai-workflows', '/dashboard?view=ai-workflows');
+              }}
+              onQueryRagKnowledge={(item) => {
+                setPrefillRagQuery(`${item.issue} — ${item.flaggedReason}`);
+                switchView('ai-knowledge', '/dashboard?view=ai-knowledge');
+              }}
+              onAction={handleExceptionAction}
+            />
+          )}
         </div>
       </main>
     </div>

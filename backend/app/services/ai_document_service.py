@@ -5,13 +5,23 @@ from __future__ import annotations
 import logging
 import uuid
 from datetime import datetime, timezone
+from decimal import Decimal
 from typing import Any
 
 from sqlalchemy.orm import Session, sessionmaker
 
-from app.ai.extraction import extract_financial_document
+from app.ai.embeddings import EmbeddingProvider
+from app.ai.extraction import (
+    ExtractionOutput,
+    FieldProvenanceRecord,
+    _parse_decimal,
+    extract_financial_document,
+    get_payload_value_by_path,
+    normalize_and_apply_correction,
+)
 from app.ai.models_adapter import ModelProvider
-from app.ai.ocr import OcrProvider
+from app.ai.ocr import OcrNormalizedDocument, OcrPage, OcrProvider, OcrTable, OcrTextBlock
+from app.ai.security import sanitize_untrusted_text
 from app.ai.storage import LocalFilesystemStorageAdapter
 from app.ai.validation import validate_extraction
 from app.core.config import AppSettings
@@ -20,6 +30,7 @@ from app.db.models.governance import BackgroundJob
 from app.db.session import tenant_session
 from app.observability.metrics import ObservabilityRegistry
 from app.repositories.ai import AiDocumentRepository, ExtractionRepository, OcrResultRepository
+from app.repositories.rag import RagDocumentRepository
 from app.schemas.ai import (
     BackgroundJobStatusResponse,
     DocumentProcessTriggerResponse,
@@ -35,6 +46,11 @@ from app.security.audit import AuditService
 from app.services.ai_policy_service import assert_external_ai_authorized
 from app.services.auth_service import AuthContext
 from app.services.authorization_service import AuthorizationService
+from app.services.rag_ingestion_service import (
+    RagIngestionService,
+    _build_source_record_for_document,
+    _build_source_record_for_invoice_run,
+)
 from app.workers.jobs import BackgroundJobDispatcher
 
 logger = logging.getLogger("clientvault.ai.document")
@@ -56,6 +72,8 @@ class _DocumentExtractionJobHandler:
         actor_membership_id: uuid.UUID | None,
         actor_role: str,
         observability: ObservabilityRegistry | None = None,
+        embedding_provider: EmbeddingProvider | None = None,
+        session_factory: sessionmaker[Session] | None = None,
     ) -> None:
         self._settings = settings
         self._storage = storage
@@ -65,6 +83,8 @@ class _DocumentExtractionJobHandler:
         self._actor_membership_id = actor_membership_id
         self._actor_role = actor_role
         self._observability = observability
+        self._embedder = embedding_provider
+        self._session_factory = session_factory
         self.created_run_id: uuid.UUID | None = None
 
     def handle(self, job: BackgroundJob, session: Session) -> dict[str, Any] | None:
@@ -82,7 +102,9 @@ class _DocumentExtractionJobHandler:
         session.flush()
 
         raw_bytes = self._storage.read_bytes(
-            doc.storage_key, max_bytes=self._settings.max_document_upload_bytes
+            doc.storage_key,
+            max_bytes=self._settings.max_document_upload_bytes,
+            associated_data=f"firm={doc.firm_id}:client={doc.client_id}:sha256={doc.sha256_digest}",
         )
         ocr_doc = self._ocr.extract_document(
             content=raw_bytes,
@@ -215,6 +237,28 @@ class _DocumentExtractionJobHandler:
             requires_human_review=assessment.requires_human_review,
             created_by_membership_id=self._actor_membership_id,
         )
+        if self._observability is not None:
+            self._observability.record_trace(
+                firm_id=job.firm_id,
+                actor_membership_id=self._actor_membership_id,
+                operation_type="extraction",
+                provider_name=ext_out.provider_name,
+                model_name=ext_out.model_name,
+                model_version=ext_out.model_version,
+                prompt_version=ext_out.prompt_version,
+                prompt_tokens=ext_out.usage.prompt_tokens,
+                completion_tokens=ext_out.usage.completion_tokens,
+                estimated_cost_usd=ext_out.usage.estimated_cost_usd,
+                status="succeeded" if assessment.validation_passed else "fallback",
+                metadata={
+                    "document_id": str(doc.id),
+                    "document_category": ext_out.category,
+                    "extraction_method": ext_out.extraction_method,
+                    "requires_human_review": assessment.requires_human_review,
+                    "finding_count": len(assessment.findings),
+                },
+                session=session,
+            )
 
         field_validation_map = {
             f.field_path: (f.severity, f.message)
@@ -272,7 +316,36 @@ class _DocumentExtractionJobHandler:
                 "provider_name": run_row.provider_name,
             },
         )
+        if self._embedder is not None and self._session_factory is not None:
+            self._sync_rag_in_session(session, job.firm_id, doc, run_row)
         return {"extraction_run_id": str(run_row.id)}
+
+    def _sync_rag_in_session(
+        self, session: Session, firm_id: uuid.UUID, doc: Any, run_row: Any
+    ) -> None:
+        assert self._embedder is not None and self._session_factory is not None
+        try:
+            with session.begin_nested():
+                rag_svc = RagIngestionService(
+                    session_factory=self._session_factory,
+                    settings=self._settings,
+                    embedding_provider=self._embedder,
+                    observability=self._observability,
+                )
+                recs = []
+                doc_rec = _build_source_record_for_document(session, firm_id, doc)
+                if doc_rec is not None:
+                    recs.append(doc_rec)
+                inv_rec = _build_source_record_for_invoice_run(session, firm_id, run_row)
+                if inv_rec is not None:
+                    recs.append(inv_rec)
+                if recs:
+                    rag_svc._index_records_in_session(session, firm_id, recs, force=True)
+        except Exception as exc:
+            logger.warning(
+                "Non-fatal RAG index sync skipped after extraction (%s)",
+                type(exc).__name__,
+            )
 
 
 class AiDocumentService:
@@ -288,6 +361,7 @@ class AiDocumentService:
         model_provider: ModelProvider,
         job_dispatcher: BackgroundJobDispatcher,
         observability: ObservabilityRegistry | None = None,
+        embedding_provider: EmbeddingProvider | None = None,
     ) -> None:
         self._session_factory = session_factory
         self._settings = settings
@@ -296,6 +370,7 @@ class AiDocumentService:
         self._model = model_provider
         self._dispatcher = job_dispatcher
         self._observability = observability
+        self._embedder = embedding_provider
 
     def _build_handler(self, ctx: AuthContext) -> _DocumentExtractionJobHandler:
         return _DocumentExtractionJobHandler(
@@ -307,6 +382,8 @@ class AiDocumentService:
             actor_membership_id=ctx.active_membership_id,
             actor_role=ctx.active_role_code or "member",
             observability=self._observability,
+            embedding_provider=self._embedder,
+            session_factory=self._session_factory,
         )
 
     def trigger_processing(
@@ -471,27 +548,210 @@ class AiDocumentService:
             if run.version != payload.version:
                 raise ConflictError("Extraction run version conflict")
 
-            field_by_path = {f.field_path: f for f in repo.get_fields(run.id)}
+            db_fields = repo.get_fields(run.id)
+            field_by_path = {f.field_path: f for f in db_fields}
             updated_effective = dict(run.effective_payload)
+            corrected_paths_now: set[str] = set()
+            corrected_meta: dict[str, tuple[str | None, str]] = {}
 
             for item in payload.corrections:
                 path = item.field_path.strip()
-                orig_val = updated_effective.get(path)
-                updated_effective[path] = item.corrected_value
+                corrected_paths_now.add(path)
+                orig_val, normalized_val, raw_txt, prov_type = normalize_and_apply_correction(
+                    category=run.document_category,
+                    effective_payload=updated_effective,
+                    field_path=path,
+                    corrected_value=item.corrected_value,
+                )
+                corrected_meta[path] = (raw_txt, prov_type)
                 matched_field = field_by_path.get(path)
                 repo.add_correction(
                     extraction_run_id=run.id,
                     extracted_field_id=matched_field.id if matched_field else None,
                     field_path=path,
                     original_value_json=orig_val,
-                    corrected_value_json=item.corrected_value,
+                    corrected_value_json=normalized_val,
                     correction_reason=item.correction_reason,
                     corrected_by_membership_id=ctx.active_membership_id,
                 )
 
+            all_corrected_paths = corrected_paths_now | {
+                c.field_path for c in repo.list_corrections(run.id)
+            }
+            ocr_row = OcrResultRepository(ts, firm_id).get_latest_for_document(run.document_id)
+            if ocr_row is not None:
+                pages = [
+                    OcrPage(
+                        page_number=int(p["page_number"]),
+                        raw_text=str(p.get("raw_text", "")),
+                        blocks=[
+                            OcrTextBlock(
+                                text=str(b["text"]),
+                                page_number=int(b["page_number"]),
+                                confidence=Decimal(str(b["confidence"])),
+                                bounding_box=b.get("bounding_box"),
+                            )
+                            for b in p.get("blocks", [])
+                        ],
+                        tables=[
+                            OcrTable(
+                                page_number=int(t["page_number"]),
+                                headers=list(t.get("headers", [])),
+                                rows=list(t.get("rows", [])),
+                            )
+                            for t in p.get("tables", [])
+                        ],
+                        average_confidence=Decimal(str(p.get("average_confidence", "1.0000"))),
+                    )
+                    for p in ocr_row.normalized_pages
+                ]
+                ocr_doc = OcrNormalizedDocument(
+                    provider_name=ocr_row.provider_name,
+                    provider_version=ocr_row.provider_version,
+                    status=ocr_row.status,
+                    page_count=ocr_row.page_count,
+                    average_confidence=ocr_row.average_confidence or Decimal("0.0000"),
+                    raw_text="\n".join(p.raw_text for p in pages),
+                    raw_text_hash=ocr_row.raw_text_hash,
+                    pages=pages,
+                    warnings=list(ocr_row.warnings or []),
+                    processing_ms=ocr_row.processing_ms,
+                )
+            else:
+                ocr_doc = OcrNormalizedDocument(
+                    provider_name="stored",
+                    provider_version="stored",
+                    status="completed",
+                    page_count=1,
+                    average_confidence=run.ocr_confidence or Decimal("0.0000"),
+                    raw_text="",
+                    raw_text_hash="0" * 64,
+                    pages=[],
+                    warnings=[],
+                    processing_ms=0,
+                )
+
+            reval_fields: list[FieldProvenanceRecord] = []
+            seen_reval_paths: set[str] = set()
+            for db_fld in db_fields:
+                seen_reval_paths.add(db_fld.field_path)
+                if db_fld.field_path in all_corrected_paths:
+                    eff_val = get_payload_value_by_path(updated_effective, db_fld.field_path)
+                    if db_fld.value_type == "decimal":
+                        if eff_val is None or eff_val == "":
+                            raw_txt = None
+                            norm_val = None
+                        else:
+                            parsed_dec = _parse_decimal(str(eff_val))
+                            norm_val = str(parsed_dec) if parsed_dec is not None else None
+                            raw_txt = (
+                                corrected_meta[db_fld.field_path][0]
+                                if db_fld.field_path in corrected_meta
+                                else str(eff_val)
+                            )
+                    else:
+                        raw_txt = (
+                            corrected_meta[db_fld.field_path][0]
+                            if db_fld.field_path in corrected_meta
+                            else db_fld.raw_value_text
+                        )
+                        norm_val = eff_val
+                    ext_conf = (
+                        (db_fld.ocr_confidence or Decimal("1.0000"))
+                        if norm_val is not None
+                        else Decimal("0.0000")
+                    )
+                else:
+                    raw_txt = db_fld.raw_value_text
+                    norm_val = db_fld.normalized_value_json
+                    ext_conf = db_fld.extraction_confidence
+
+                reval_fields.append(
+                    FieldProvenanceRecord(
+                        field_path=db_fld.field_path,
+                        field_label=db_fld.field_label,
+                        raw_value_text=raw_txt,
+                        normalized_value_json=norm_val,
+                        value_type=db_fld.value_type,
+                        currency=db_fld.currency,
+                        page_number=db_fld.page_number,
+                        source_snippet=db_fld.source_snippet,
+                        bounding_box=db_fld.bounding_box,
+                        extraction_method=db_fld.extraction_method,
+                        ocr_confidence=db_fld.ocr_confidence,
+                        extraction_confidence=ext_conf,
+                    )
+                )
+
+            for path in sorted(all_corrected_paths - seen_reval_paths):
+                eff_val = get_payload_value_by_path(updated_effective, path)
+                raw_txt, prov_type = corrected_meta.get(
+                    path, (str(eff_val) if eff_val is not None else None, "string")
+                )
+                reval_fields.append(
+                    FieldProvenanceRecord(
+                        field_path=path,
+                        field_label=path,
+                        raw_value_text=raw_txt,
+                        normalized_value_json=eff_val,
+                        value_type=prov_type,
+                        currency=updated_effective.get("currency") if prov_type == "decimal" else None,
+                        page_number=None,
+                        source_snippet=raw_txt,
+                        bounding_box=None,
+                        extraction_method="human_correction",
+                        ocr_confidence=None,
+                        extraction_confidence=(
+                            ocr_doc.average_confidence if eff_val is not None else Decimal("0.0000")
+                        ),
+                    )
+                )
+
+            sec = sanitize_untrusted_text(ocr_doc.raw_text)
+            reval_extraction = ExtractionOutput(
+                category=run.document_category,
+                payload=updated_effective,
+                fields=reval_fields,
+                extraction_method=run.extraction_method,
+                provider_name=run.provider_name,
+                model_name=run.model_name,
+                model_version=run.model_version,
+                prompt_version=run.prompt_version,
+                schema_version=run.schema_version,
+                injection_signals=sec.injection_signals,
+                untrusted_input_isolated=run.untrusted_input_isolated,
+            )
+            dup_inv = False
+            inv_num = updated_effective.get("invoice_number")
+            if isinstance(inv_num, str) and inv_num.strip():
+                dup_inv = repo.has_duplicate_invoice_reference(
+                    current_document_id=run.document_id, invoice_number=inv_num.strip()
+                )
+            assessment = validate_extraction(
+                ocr_doc=ocr_doc,
+                extraction=reval_extraction,
+                ocr_review_threshold=self._settings.ocr_confidence_review_threshold,
+                extraction_review_threshold=self._settings.ai_extraction_confidence_review_threshold,
+                duplicate_reference_exists=dup_inv,
+            )
+
             run.effective_payload = updated_effective
-            if run.status == "validation_failed":
-                run.status = "needs_review"
+            run.validation_passed = assessment.validation_passed
+            run.validation_summary = {
+                "findings": [
+                    {
+                        "code": f.code,
+                        "severity": f.severity,
+                        "field_path": f.field_path,
+                        "message": f.message,
+                    }
+                    for f in assessment.findings
+                ]
+            }
+            run.confidence_breakdown = assessment.confidence_breakdown
+            run.extraction_confidence = assessment.extraction_confidence
+            run.status = assessment.status
+            run.requires_human_review = assessment.requires_human_review
             ts.flush()
 
             AuditService.record_firm_audit_event(
@@ -508,6 +768,22 @@ class AiDocumentService:
                     "version": run.version,
                 },
             )
+            if self._embedder is not None:
+                try:
+                    with ts.begin_nested():
+                        inv_rec = _build_source_record_for_invoice_run(ts, firm_id, run)
+                        if inv_rec is not None:
+                            RagIngestionService(
+                                session_factory=self._session_factory,
+                                settings=self._settings,
+                                embedding_provider=self._embedder,
+                                observability=self._observability,
+                            )._index_records_in_session(ts, firm_id, [inv_rec], force=True)
+                except Exception as exc:
+                    logger.warning(
+                        "Non-fatal RAG re-index skipped after correction (%s)",
+                        type(exc).__name__,
+                    )
         return self.compare_extraction(ctx, run_id=run_id)
 
     def submit_review_decision(
@@ -533,14 +809,26 @@ class AiDocumentService:
             if run.version != payload.version:
                 raise ConflictError("Extraction run version conflict")
 
-            if (
-                payload.decision == "approved"
-                and run.created_by_membership_id is not None
-                and run.created_by_membership_id == ctx.active_membership_id
-            ):
-                raise PolicyViolationError(
-                    "Separation of duties prohibits approving an extraction initiated by the same membership"
-                )
+            if payload.decision == "approved":
+                if not run.validation_passed or run.status == "validation_failed":
+                    raise ConflictError(
+                        "Extraction run cannot be approved while deterministic validation has failed"
+                    )
+                if (
+                    run.created_by_membership_id is not None
+                    and run.created_by_membership_id == ctx.active_membership_id
+                ):
+                    raise PolicyViolationError(
+                        "Separation of duties prohibits approving an extraction initiated by the same membership"
+                    )
+                corrections = repo.list_corrections(run.id)
+                if any(
+                    c.corrected_by_membership_id == ctx.active_membership_id
+                    for c in corrections
+                ):
+                    raise PolicyViolationError(
+                        "Separation of duties prohibits approving an extraction corrected by the same membership"
+                    )
 
             prev_status = run.status
             run.status = payload.decision
@@ -563,4 +851,24 @@ class AiDocumentService:
                 previous_state_ref={"status": prev_status},
                 new_state_ref={"status": run.status, "version": run.version},
             )
+            if payload.decision == "rejected":
+                RagDocumentRepository(ts, firm_id).soft_delete_source(
+                    source_type="invoice", source_id=run.id
+                )
+            elif self._embedder is not None:
+                try:
+                    with ts.begin_nested():
+                        inv_rec = _build_source_record_for_invoice_run(ts, firm_id, run)
+                        if inv_rec is not None:
+                            RagIngestionService(
+                                session_factory=self._session_factory,
+                                settings=self._settings,
+                                embedding_provider=self._embedder,
+                                observability=self._observability,
+                            )._index_records_in_session(ts, firm_id, [inv_rec], force=True)
+                except Exception as exc:
+                    logger.warning(
+                        "Non-fatal RAG re-index skipped after review (%s)",
+                        type(exc).__name__,
+                    )
             return ExtractionRunResponse.model_validate(run)

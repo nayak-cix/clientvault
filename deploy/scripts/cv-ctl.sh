@@ -49,20 +49,24 @@ cmd_init_env() {
   cp "$ENV_EXAMPLE" "$ENV_FILE"
   chmod 600 "$ENV_FILE"
 
-  local pg_pw mig_pw app_pw mfa_key
+  local pg_pw mig_pw app_pw mfa_key doc_key bkp_key
   pg_pw="$(openssl rand -base64 24 | tr -d '/+=')"
   mig_pw="$(openssl rand -base64 24 | tr -d '/+=')"
   app_pw="$(openssl rand -base64 24 | tr -d '/+=')"
   mfa_key="$(openssl rand -base64 36 | tr -d '\n')"
+  doc_key="$(openssl rand -base64 36 | tr -d '\n')"
+  bkp_key="$(openssl rand -base64 36 | tr -d '\n')"
 
-  python3 - "$ENV_FILE" "$pg_pw" "$mig_pw" "$app_pw" "$mfa_key" <<'PY'
+  python3 - "$ENV_FILE" "$pg_pw" "$mig_pw" "$app_pw" "$mfa_key" "$doc_key" "$bkp_key" <<'PY'
 import sys
-path, pg_pw, mig_pw, app_pw, mfa_key = sys.argv[1:]
+path, pg_pw, mig_pw, app_pw, mfa_key, doc_key, bkp_key = sys.argv[1:]
 text = open(path, encoding="utf-8").read()
 text = text.replace("CHANGE_ME_GENERATE_STRONG_PG_SUPERUSER_PASSWORD", pg_pw)
 text = text.replace("CHANGE_ME_GENERATE_STRONG_MIGRATOR_PASSWORD", mig_pw)
 text = text.replace("CHANGE_ME_GENERATE_STRONG_APP_DB_PASSWORD", app_pw)
 text = text.replace("CHANGE_ME_GENERATE_AT_LEAST_32_BYTE_RANDOM_SECRET", mfa_key)
+text = text.replace("CHANGE_ME_GENERATE_SEPARATE_32_BYTE_DOC_SECRET", doc_key)
+text = text.replace("CHANGE_ME_GENERATE_SEPARATE_32_BYTE_BACKUP_SECRET", bkp_key)
 open(path, "w", encoding="utf-8").write(text)
 PY
   echo "[init-env] Created ${ENV_FILE} (mode 600) with unique generated database & MFA keys."
@@ -105,6 +109,8 @@ required = [
     "POSTGRES_MIGRATOR_PASSWORD",
     "CLIENTVAULT_APP_DB_PASSWORD",
     "CLIENTVAULT_MFA_ENCRYPTION_KEY",
+    "CLIENTVAULT_DOCUMENT_ENCRYPTION_KEY",
+    "CLIENTVAULT_BACKUP_ENCRYPTION_KEY",
     "CLIENTVAULT_ENCRYPTION_KEY_ID",
 ]
 for key in required:
@@ -114,8 +120,13 @@ for key in required:
     if any(m in val.lower() for m in markers):
         raise SystemExit(f"ERROR: Placeholder secret detected in {key}")
 
-if len(kv.get("CLIENTVAULT_MFA_ENCRYPTION_KEY", "")) < 32:
-    raise SystemExit("ERROR: CLIENTVAULT_MFA_ENCRYPTION_KEY must be >= 32 characters")
+for key_len_var in (
+    "CLIENTVAULT_MFA_ENCRYPTION_KEY",
+    "CLIENTVAULT_DOCUMENT_ENCRYPTION_KEY",
+    "CLIENTVAULT_BACKUP_ENCRYPTION_KEY",
+):
+    if len(kv.get(key_len_var, "")) < 32:
+        raise SystemExit(f"ERROR: {key_len_var} must be >= 32 characters")
 
 if kv.get("CLIENTVAULT_ENV") == "production":
     if kv.get("CLIENTVAULT_DOCS_ENABLED", "").lower() != "false":
