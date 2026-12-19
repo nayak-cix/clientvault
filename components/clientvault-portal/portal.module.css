@@ -24,23 +24,31 @@
 }
 
 /* ==========================================================================
-   FIRM ACCESS LOGIN (/firm-access)
+   FIRM ACCESS LOGIN (/firm-access) — Minimalist Pure-White Authentication Canvas
    ========================================================================== */
 .loginPage {
-  background: var(--cv-ivory);
+  background: #ffffff;
+  color: #141414;
+  font-family: "IBM Plex Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
   display: flex;
   flex-direction: column;
   justify-content: space-between;
-  padding: 28px 24px 36px;
+  padding: 28px 24px 32px;
 }
 
 .loginTopBar {
-  width: min(1040px, 100%);
+  width: min(1080px, 100%);
   margin: 0 auto;
   display: flex;
   align-items: center;
-  justify-content: space-between;
+  justify-content: flex-end;
   gap: 16px;
+}
+
+.loginLogoWrap {
+  display: flex;
+  justify-content: flex-start;
+  margin-bottom: 24px;
 }
 
 .loginBrand {
@@ -49,8 +57,8 @@
   gap: 10px;
   font-size: 16px;
   font-weight: 600;
-  letter-spacing: -0.025em;
-  color: var(--cv-ink);
+  letter-spacing: -0.02em;
+  color: #141414;
 }
 
 .loginBrandMark {
@@ -58,54 +66,65 @@
   place-items: center;
   width: 30px;
   height: 30px;
-  border-radius: 8px;
-  background: var(--cv-graphite);
-  color: var(--cv-white);
+  border-radius: 0;
+  background: #141414;
+  color: #ffffff;
   flex-shrink: 0;
 }
 
 .loginBackLink {
-  font-size: 13.5px;
-  font-weight: 500;
-  color: var(--cv-ink-secondary);
+  font-size: 13px;
+  font-weight: 400;
+  color: #5b584f;
   transition: color 0.16s ease;
 }
 
 .loginBackLink:hover {
-  color: var(--cv-accent);
+  color: #141414;
 }
 
 .loginCenter {
-  width: min(460px, 100%);
-  margin: 32px auto;
+  width: min(384px, 100%);
+  margin: 0 auto;
+  padding: 24px 0 40px;
 }
 
 .loginCard {
-  background: var(--cv-white);
-  border: 1px solid var(--cv-border);
-  border-radius: var(--cv-radius-xl);
-  padding: 36px;
-  box-shadow: var(--cv-shadow-md);
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+  padding: 0;
+  box-shadow: none;
 }
 
 .loginIntro {
-  margin-bottom: 28px;
+  margin-bottom: 32px;
+  text-align: left;
 }
 
 .loginIntro h1 {
-  margin: 0 0 8px;
-  font-size: 28px;
-  font-weight: 600;
-  line-height: 1.15;
-  letter-spacing: -0.03em;
-  color: var(--cv-ink);
+  margin: 0;
+  font-family: "Instrument Serif", Georgia, "Times New Roman", serif;
+  font-size: clamp(28px, 3.2vw, 34px);
+  font-weight: 400;
+  line-height: 1.1;
+  letter-spacing: -0.01em;
+  color: #141414;
+  white-space: nowrap;
+}
+
+@media (max-width: 420px) {
+  .loginIntro h1 {
+    white-space: normal;
+    font-size: 29px;
+  }
 }
 
 .loginIntro p {
-  margin: 0;
-  font-size: 14.5px;
-  line-height: 1.55;
-  color: var(--cv-ink-secondary);
+  margin: 10px 0 0;
+  font-size: 14px;
+  line-height: 1.5;
+  color: #5b584f;
 }
 
 .loginForm {
@@ -116,37 +135,40 @@
 .fieldGroup {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 7px;
   margin-bottom: 18px;
 }
 
 .fieldLabel {
-  font-size: 13px;
-  font-weight: 600;
-  color: var(--cv-ink);
+  font-family: "IBM Plex Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  font-size: 12.5px;
+  font-weight: 500;
+  letter-spacing: 0.01em;
+  color: #2c2b26;
 }
 
 .field {
   height: 46px;
   width: 100%;
-  border: 1px solid var(--cv-border-strong);
-  border-radius: var(--cv-radius-sm);
-  background: var(--cv-ivory);
+  border: 1px solid #d1cec7;
+  border-radius: 0;
+  background: #ffffff;
   padding: 0 14px;
-  font-size: 14px;
-  color: var(--cv-ink);
-  transition: border-color 0.16s ease, background 0.16s ease, box-shadow 0.16s ease;
+  font-family: "IBM Plex Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  font-size: 14.5px;
+  color: #141414;
+  transition: border-color 0.16s ease;
 }
 
 .field::placeholder {
-  color: var(--cv-ink-subtle);
+  color: #8a867c;
 }
 
 .field:focus {
   outline: none;
-  background: var(--cv-white);
-  border-color: var(--cv-accent);
-  box-shadow: 0 0 0 3px var(--cv-accent-soft);
+  background: #ffffff;
+  border-color: #141414;
+  box-shadow: 0 0 0 1px #141414;
 }
 
 .passwordWrap {
@@ -164,15 +186,16 @@
   transform: translateY(-50%);
   border: 0;
   background: none;
-  color: var(--cv-accent);
-  font-size: 12.5px;
-  font-weight: 600;
+  color: #5b584f;
+  font-family: "IBM Plex Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  font-size: 12px;
+  font-weight: 500;
   padding: 4px 6px;
   cursor: pointer;
 }
 
 .showPassword:hover {
-  color: var(--cv-accent-hover);
+  color: #141414;
 }
 
 .formMeta {
@@ -180,9 +203,9 @@
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  margin: 2px 0 22px;
+  margin: 2px 0 24px;
   font-size: 13px;
-  color: var(--cv-ink-secondary);
+  color: #5b584f;
 }
 
 .remember {
@@ -193,27 +216,28 @@
 }
 
 .remember input {
-  accent-color: var(--cv-accent);
-  width: 15px;
-  height: 15px;
+  accent-color: #141414;
+  width: 14px;
+  height: 14px;
 }
 
 .formMeta a {
-  color: var(--cv-ink);
-  font-weight: 500;
+  color: #2c2b26;
+  font-weight: 400;
   text-decoration: underline;
-  text-decoration-color: var(--cv-border-strong);
+  text-decoration-color: rgba(20, 20, 20, 0.28);
   text-underline-offset: 3px;
 }
 
 .formMeta a:hover {
-  color: var(--cv-accent);
+  color: #141414;
 }
 
 .formError {
   margin: 0 0 16px;
   padding: 10px 12px;
-  border-radius: var(--cv-radius-sm);
+  border: 1px solid rgba(147, 50, 44, 0.3);
+  border-radius: 0;
   background: var(--cv-danger-bg);
   color: var(--cv-danger-fg);
   font-size: 13px;
@@ -221,47 +245,39 @@
 }
 
 .primaryButton {
-  height: 46px;
-  border: 1px solid var(--cv-graphite);
-  border-radius: var(--cv-radius-pill);
-  background: var(--cv-graphite);
-  color: var(--cv-white);
+  width: 100%;
+  height: 48px;
+  border: 1px solid #141414;
+  border-radius: 0;
+  background: #141414;
+  color: #ffffff;
+  font-family: "IBM Plex Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
   font-size: 14px;
-  font-weight: 600;
+  font-weight: 500;
+  letter-spacing: 0.015em;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   gap: 10px;
   cursor: pointer;
+  box-shadow: none;
   transition: background 0.16s ease, border-color 0.16s ease;
 }
 
 .primaryButton:hover:not(:disabled) {
-  background: var(--cv-accent);
-  border-color: var(--cv-accent);
+  background: #2c2b26;
+  border-color: #2c2b26;
 }
 
 .primaryButton:disabled {
-  opacity: 0.7;
+  opacity: 0.65;
   cursor: wait;
 }
 
-.loginFoot {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin-top: 24px;
-  padding-top: 18px;
-  border-top: 1px solid var(--cv-border);
-  color: var(--cv-ink-muted);
-  font-size: 12px;
-  font-weight: 500;
-}
-
 .optionalTag {
-  font-weight: 500;
+  font-weight: 400;
   font-size: 11.5px;
-  color: var(--cv-ink-muted);
+  color: #77736a;
   margin-left: 6px;
 }
 
@@ -269,17 +285,19 @@
   border: 0;
   background: none;
   padding: 0;
+  font-family: "IBM Plex Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
   font-size: 13px;
-  font-weight: 500;
-  color: var(--cv-ink);
+  font-weight: 400;
+  color: #2c2b26;
   text-decoration: underline;
-  text-decoration-color: var(--cv-border-strong);
+  text-decoration-color: rgba(20, 20, 20, 0.28);
   text-underline-offset: 3px;
   cursor: pointer;
 }
 
 .textLinkBtn:hover {
-  color: var(--cv-accent);
+  color: #141414;
+  text-decoration-color: #141414;
 }
 
 .codeInput {
@@ -292,7 +310,8 @@
 .formNotice {
   margin: 0 0 16px;
   padding: 10px 12px;
-  border-radius: var(--cv-radius-sm);
+  border: 1px solid rgba(40, 89, 197, 0.24);
+  border-radius: 0;
   background: var(--cv-review-bg);
   color: var(--cv-review-fg);
   font-size: 13px;
@@ -304,43 +323,23 @@
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  margin-top: 14px;
+  margin-top: 16px;
 }
 
-.demoAccessBox {
+.demoAccessRow {
   margin-top: 20px;
-  padding: 16px;
-  border-radius: var(--cv-radius-md);
-  background: var(--cv-ivory);
-  border: 1px solid var(--cv-border);
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-}
-
-.demoAccessBox strong {
-  display: block;
-  font-size: 13px;
-  font-weight: 600;
-  color: var(--cv-ink);
-  margin-bottom: 3px;
-}
-
-.demoAccessBox p {
-  margin: 0;
-  font-size: 12.5px;
-  line-height: 1.5;
-  color: var(--cv-ink-secondary);
+  text-align: center;
 }
 
 .secondaryLinkButton {
-  height: 40px;
-  border: 1px solid var(--cv-border-strong);
-  border-radius: var(--cv-radius-pill);
-  background: var(--cv-white);
-  color: var(--cv-ink);
-  font-size: 13px;
-  font-weight: 600;
+  height: 44px;
+  width: 100%;
+  border: 1px solid #d1cec7;
+  border-radius: 0;
+  background: #ffffff;
+  color: #141414;
+  font-size: 13.5px;
+  font-weight: 500;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -348,8 +347,8 @@
 }
 
 .secondaryLinkButton:hover {
-  background: var(--cv-stone);
-  border-color: var(--cv-ink);
+  background: #faf9f5;
+  border-color: #141414;
 }
 
 .secureDot {
@@ -362,18 +361,19 @@
 .legal {
   font-size: 12px;
   line-height: 1.6;
-  color: var(--cv-ink-muted);
-  margin: 12px 0 0;
+  color: #77736a;
+  text-align: center;
+  margin: 28px 0 0;
 }
 
 .loginBottomMeta {
-  width: min(1040px, 100%);
+  width: min(1080px, 100%);
   margin: 0 auto;
   display: flex;
   justify-content: space-between;
   gap: 12px;
-  font-size: 12px;
-  color: var(--cv-ink-muted);
+  font-size: 11.5px;
+  color: #77736a;
 }
 
 /* ==========================================================================

@@ -121,45 +121,41 @@ const pricingFaqs = [
   {
     question: 'Is the pilot cloud-hosted?',
     answer:
-      'The initial evaluation can be delivered as a locally runnable application installed within your firm’s designated environment, subject to technical and security requirements.',
+      'Delivered as a locally runnable application within your firm’s environment, subject to security requirements.',
   },
   {
     question: 'Is the evaluation free?',
     answer:
-      'Evaluation terms are agreed individually before a pilot begins. Contact us to confirm scope, duration, and responsibilities.',
+      'Agreed individually prior to pilot start based on scope, duration, and responsibilities.',
   },
   {
     question: 'Does ClientVault replace accounting software?',
     answer:
-      'No. It works alongside existing general ledger and accounting systems to support close coordination and exception investigation.',
+      'No. Works alongside existing ledgers to coordinate close and investigate exceptions.',
   },
   {
     question: 'Can it post financial adjustments automatically?',
     answer:
-      'No. Financial adjustments and ledger postings remain subject to review and approval by authorised firm personnel.',
+      'No. Adjustments and postings require review and approval by authorised firm personnel.',
   },
 ];
 
 export default function Pricing() {
   return (
-    <div className={styles.pricingPage}>
+    <div className={`cv-editorial ${styles.pricingPage}`}>
       {/* SECTION 01 — EDITORIAL PRICING MATRIX */}
       <section className={styles.heroBand}>
         <div className={styles.heroGlow} aria-hidden="true" />
         <div className={`page-width ${styles.heroInner}`}>
           <div className={styles.heroHeader}>
             <div>
-              <div className="cv-eyebrow">
-                <span className="cv-eyebrow-dot" />
-                <span>Commercial Scope</span>
-              </div>
               <h1>
                 Clear scope.
                 <span>Practical adoption.</span>
               </h1>
             </div>
             <p>
-              No publicly fixed pricing. Commercial terms reflect your firm’s workflow coverage, client portfolio size, and deployment model.
+              Scope-based terms reflecting workflow coverage, client count, and deployment model.
             </p>
           </div>
 
@@ -224,13 +220,9 @@ export default function Pricing() {
         <div className="page-width">
           <Reveal>
             <div className={styles.compareHead}>
-              <div className="cv-eyebrow">
-                <span className="cv-eyebrow-dot" />
-                <span>Scope Comparison</span>
-              </div>
-              <h2>Engagement model comparison</h2>
+              <h2>Engagement comparison</h2>
               <p>
-                Every engagement preserves firm-controlled governance, tenant isolation, and unmodified external accounting ledgers.
+                Every engagement preserves governance, tenant isolation, and read-only source ledgers.
               </p>
             </div>
 
@@ -266,7 +258,7 @@ export default function Pricing() {
           <Reveal>
             <div className={styles.scopeSplit}>
               <div>
-                <h2 className={styles.subHeading}>What shapes commercial scope</h2>
+                <h2 className={styles.subHeading}>Scope drivers</h2>
                 <div className={styles.driverList}>
                   {scopeDrivers.map((driver) => (
                     <div key={driver.index} className={styles.driverRow}>
@@ -281,7 +273,7 @@ export default function Pricing() {
               </div>
 
               <div>
-                <h2 className={styles.subHeading}>Commercial &amp; pilot questions</h2>
+                <h2 className={styles.subHeading}>Pilot questions</h2>
                 <div className={styles.faqList}>
                   {pricingFaqs.map((faq) => (
                     <div key={faq.question} className={styles.faqItem}>

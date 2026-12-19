@@ -63,25 +63,20 @@ const controlLayers = [
 
 export default function Home() {
   return (
-    <div className={styles.homePage}>
+    <div className={`cv-editorial ${styles.homePage}`}>
       {/* BAND 01 — ATMOSPHERIC EDITORIAL HERO */}
       <section className={styles.heroSection}>
         <div className={styles.heroAtmosphere} aria-hidden="true" />
         <div className={`page-width ${styles.heroInner}`}>
           <div className={styles.heroGrid}>
             <div>
-              <Link href="/capabilities#exceptions" className={styles.announcementPill}>
-                <span className={styles.announcementBadge}>NEW</span>
-                <span>Advisory Exception Lineage &amp; Audit Governance →</span>
-              </Link>
-
               <h1 className={styles.heroTitle}>
                 Close books with clarity.
                 <span className={styles.heroTitleSecondary}>Control every exception.</span>
               </h1>
 
               <p className={styles.heroLede}>
-                Cross-system reconciliation, exception investigation, and close readiness governance—built for accounting and bookkeeping firms to work alongside existing systems of record.
+                Cross-system reconciliation, exception investigation, and close governance alongside your existing accounting systems.
               </p>
 
               <div className={styles.heroActions}>
@@ -97,7 +92,7 @@ export default function Home() {
               </div>
 
               <p className={styles.heroCompat}>
-                <strong>Works alongside your existing accounting systems</strong> — surfaces discrepancies with linked evidence while authorised partner sign-off stays in command.
+                <strong>Read-only alongside systems of record.</strong> Authorised partner sign-off governs every posting.
               </p>
             </div>
 
@@ -127,13 +122,9 @@ export default function Home() {
         <div className="page-width">
           <Reveal>
             <div className={styles.sectionCenterHead}>
-              <div className="cv-eyebrow" style={{ justifyContent: 'center' }}>
-                <span className="cv-eyebrow-dot" />
-                <span>Platform Architecture</span>
-              </div>
               <h2>The ClientVault Platform</h2>
               <p>
-                Three connected workspaces uniting cross-system reconciliation, exception investigation, and partner-controlled close readiness.
+                Reconciliation, exception investigation, and partner close governance in one workspace.
               </p>
             </div>
 
@@ -148,27 +139,23 @@ export default function Home() {
           <Reveal>
             <div className={styles.convergenceGrid}>
               <div className={styles.convergenceCopy}>
-                <div className="cv-eyebrow">
-                  <span className="cv-eyebrow-dot" />
-                  <span>Close Intelligence</span>
-                </div>
-                <h2>Replace spreadsheet stitching with traceable convergence.</h2>
+                <h2>Traceable close convergence.</h2>
                 <p>
-                  Month-end close stalls when reconciliations, missing vendor bills, and client follow-ups live in disconnected workbooks. ClientVault isolates real posting errors from period cut-off timing so reviewers focus only on material exposure.
+                  Separate real posting errors from period cut-off timing so reviewers focus on material exposure.
                 </p>
 
                 <div className={styles.convergenceFacts}>
                   <div className={styles.convergenceFact}>
                     <span>Intake</span>
-                    <p>Hash-verified extracts preserve trace IDs without altering your source ledger.</p>
+                    <p>Hash-verified extracts preserve source trace IDs.</p>
                   </div>
                   <div className={styles.convergenceFact}>
                     <span>Lineage</span>
-                    <p>Duplicate postings and unmatched payouts collapse into single grouped exceptions.</p>
+                    <p>Duplicates and unmatched payouts group into single exceptions.</p>
                   </div>
                   <div className={styles.convergenceFact}>
                     <span>Governance</span>
-                    <p>Every reviewer note and partner sign-off appends to a chronological audit log.</p>
+                    <p>Reviewer notes and sign-offs append to an immutable log.</p>
                   </div>
                 </div>
               </div>
@@ -186,14 +173,10 @@ export default function Home() {
           <Reveal>
             <div className={styles.trustTop}>
               <div>
-                <div className="cv-eyebrow cv-eyebrow-light">
-                  <span className="cv-eyebrow-dot" />
-                  <span>Security &amp; Operational Trust</span>
-                </div>
-                <h2>Built for verifiable auditability and firm-managed control.</h2>
+                <h2>Auditability under firm control.</h2>
               </div>
               <p>
-                Automation prepares cross-system comparisons and advisory investigation context. Authorised human personnel retain control over every financial decision and statutory filing.
+                Automation prepares evidence and comparisons. Authorised personnel retain every financial approval.
               </p>
             </div>
 
@@ -224,13 +207,9 @@ export default function Home() {
         <div className="page-width">
           <Reveal>
             <div className={styles.sectionCenterHead}>
-              <div className="cv-eyebrow" style={{ justifyContent: 'center' }}>
-                <span className="cv-eyebrow-dot" />
-                <span>Firm Workflows</span>
-              </div>
-              <h2>Accounting teams run close on ClientVault</h2>
+              <h2>Built for firm close teams.</h2>
               <p>
-                Illustrative operating profiles demonstrating how accounting and bookkeeping practices structure recurring close control.
+                Illustrative operating profiles for recurring close control.
               </p>
             </div>
 
@@ -253,9 +232,9 @@ export default function Home() {
               <article className={`${styles.practicePanel} ${styles.practicePanelEditorial}`}>
                 <div>
                   <span className={styles.practiceType}>Illustrative Profile · Multi-Entity Practice</span>
-                  <h3>How multi-entity teams isolate duplicate postings before partner review</h3>
+                  <h3>Isolating duplicates before partner review</h3>
                   <p>
-                    Instead of reconciling dozens of separate spreadsheets across client portfolios, preparers review one grouped exception queue where identical invoice postings, missing receipts, and T+1 gateway cut-off differences are separated before sign-off.
+                    Preparers clear duplicate postings, missing receipts, and T+1 cut-off differences in one queue before partner review.
                   </p>
                 </div>
                 <div style={{ marginTop: 24 }}>
@@ -294,7 +273,7 @@ export default function Home() {
         <div className="page-width">
           <Reveal>
             <div className={styles.insightsHeader}>
-              <h2>Inside ClientVault Architecture</h2>
+              <h2>Architecture</h2>
               <Link href="/capabilities" className={styles.insightsAllBtn}>
                 All capabilities →
               </Link>
@@ -304,7 +283,7 @@ export default function Home() {
               <Link href="/capabilities#exceptions" className={styles.insightFeatured}>
                 <div className={styles.insightVisualBanner}>
                   <svg viewBox="0 0 480 180" fill="none" style={{ width: '100%', height: 'auto', display: 'block' }} aria-hidden="true">
-                    <rect x="20" y="16" width="440" height="148" rx="14" fill="#FFFFFF" stroke="#101D2C" strokeOpacity="0.1" />
+                    <rect x="20" y="16" width="440" height="148" rx="0" fill="#FFFFFF" stroke="#141414" strokeOpacity="0.14" />
                     <path d="M56 132 C 110 132, 130 62, 190 62 C 250 62, 270 132, 330 132" stroke="#7C8591" strokeWidth="2" fill="rgba(124,133,145,0.08)" />
                     <path d="M160 132 C 220 132, 245 42, 310 42 C 375 42, 395 132, 430 132" stroke="#075E59" strokeWidth="2.5" fill="rgba(7,94,89,0.12)" />
                     <path d="M210 58 H275" stroke="#C65B54" strokeWidth="1.75" strokeDasharray="4 3" />
@@ -316,9 +295,9 @@ export default function Home() {
                 </div>
                 <div className={styles.insightFeaturedBody}>
                   <span className={styles.insightMeta}>Architecture</span>
-                  <h3>Separating period cut-off timing differences from true posting errors</h3>
+                  <h3>Timing gaps versus true posting errors</h3>
                   <p>
-                    How deterministic cross-system matching and advisory lineage eliminate false-positive adjustments during month-end close.
+                    Deterministic matching separates period cut-off differences from adjustments requiring action.
                   </p>
                 </div>
               </Link>
@@ -327,15 +306,15 @@ export default function Home() {
                 <Link href="/how-it-works#intake" className={styles.insightItem}>
                   <div className={`${styles.insightThumb} ${styles.insightThumbTeal}`} aria-hidden="true">
                     <svg viewBox="0 0 110 64" fill="none" style={{ width: '100%', height: 'auto' }}>
-                      <rect x="8" y="10" width="34" height="44" rx="5" fill="#FFFFFF" stroke="#075E59" strokeOpacity="0.4" />
-                      <rect x="68" y="10" width="34" height="44" rx="5" fill="#101D2C" />
-                      <path d="M42 32 H68" stroke="#075E59" strokeWidth="2" strokeDasharray="3 3" />
+                      <rect x="8" y="10" width="34" height="44" rx="0" fill="#FFFFFF" stroke="#1e4240" strokeOpacity="0.5" />
+                      <rect x="68" y="10" width="34" height="44" rx="0" fill="#141414" />
+                      <path d="M42 32 H68" stroke="#1e4240" strokeWidth="2" strokeDasharray="3 3" />
                     </svg>
                   </div>
                   <div className={styles.insightItemBody}>
                     <span className={styles.insightMeta}>Reconciliation</span>
-                    <h3>Hash-verified source intake across bank feeds and GL extracts</h3>
-                    <p>Normalise statements, invoices, and settlements without mutating original records.</p>
+                    <h3>Hash-verified source intake</h3>
+                    <p>Read-only extracts across bank feeds and general ledgers.</p>
                   </div>
                 </Link>
 
@@ -349,23 +328,23 @@ export default function Home() {
                   </div>
                   <div className={styles.insightItemBody}>
                     <span className={styles.insightMeta}>Governance</span>
-                    <h3>Human control invariant &amp; dual-actor partner sign-off gates</h3>
-                    <p>Advisory intelligence prepares context while authorised staff approve every close.</p>
+                    <h3>Dual-actor partner sign-off</h3>
+                    <p>Advisory intelligence prepares context; authorised staff approve close.</p>
                   </div>
                 </Link>
 
                 <Link href="/pricing" className={styles.insightItem}>
                   <div className={`${styles.insightThumb} ${styles.insightThumbNavy}`} aria-hidden="true">
                     <svg viewBox="0 0 110 64" fill="none" style={{ width: '100%', height: 'auto' }}>
-                      <rect x="16" y="14" width="78" height="36" rx="6" fill="rgba(255,255,255,0.08)" stroke="rgba(255,255,255,0.28)" />
-                      <circle cx="32" cy="32" r="5" fill="#25B3A9" />
-                      <rect x="44" y="28" width="38" height="8" rx="3" fill="rgba(255,255,255,0.25)" />
+                      <rect x="16" y="14" width="78" height="36" rx="0" fill="rgba(255,255,255,0.08)" stroke="rgba(255,255,255,0.28)" />
+                      <circle cx="32" cy="32" r="5" fill="#c7dedc" />
+                      <rect x="44" y="28" width="38" height="8" rx="0" fill="rgba(255,255,255,0.25)" />
                     </svg>
                   </div>
                   <div className={styles.insightItemBody}>
                     <span className={styles.insightMeta}>Deployment</span>
-                    <h3>Firm-hosted local evaluation before multi-team rollout</h3>
-                    <p>Assess reconciliation accuracy in your own environment under defined pilot terms.</p>
+                    <h3>Local firm-hosted evaluation</h3>
+                    <p>Assess reconciliation accuracy in your environment under pilot terms.</p>
                   </div>
                 </Link>
               </div>
@@ -379,9 +358,9 @@ export default function Home() {
         <div className="page-width">
           <Reveal>
             <div className={styles.ctaCenter}>
-              <h2>Evaluate ClientVault on a defined scope of your close workflow.</h2>
+              <h2>Evaluate on a defined close scope.</h2>
               <p>
-                Validate reconciliation accuracy and exception governance on selected client entities before committing to a firm-wide rollout.
+                Validate reconciliation accuracy on selected entities before a firm-wide rollout.
               </p>
               <div className={styles.ctaActions}>
                 <Link className={`cv-btn cv-btn-primary ${styles.heroPrimaryBtn}`} href="/contact">
@@ -396,21 +375,15 @@ export default function Home() {
             <div className={styles.pilotScopeBar} aria-label="Pilot evaluation parameters">
               <div className={styles.pilotScopeCell}>
                 <strong>Local deployment</strong>
-                <span>
-                  Supplied as a locally runnable application in your firm’s designated environment.
-                </span>
+                <span>Runs locally in your firm’s environment.</span>
               </div>
               <div className={styles.pilotScopeCell}>
                 <strong>Defined scope</strong>
-                <span>
-                  Agreed client portfolio, selected reconciliation sources, and evaluation period set upfront.
-                </span>
+                <span>Agreed entities, sources, and evaluation period.</span>
               </div>
               <div className={styles.pilotScopeCell}>
                 <strong>Tailored terms</strong>
-                <span>
-                  Commercial terms confirmed around your firm’s workflow coverage and deployment requirements.
-                </span>
+                <span>Scoped to workflow coverage and deployment needs.</span>
               </div>
             </div>
           </Reveal>

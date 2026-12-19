@@ -320,10 +320,6 @@ function CloseGovernanceStream() {
     <>
       <div className={styles.boundaryMatrix} aria-label="Governed automation boundaries">
         <div className={`${styles.boundaryCol} ${styles.boundaryAuto}`}>
-          <div className="cv-eyebrow">
-            <span className="cv-eyebrow-dot" />
-            <span>Automated Preparation</span>
-          </div>
           <h3>What ClientVault Prepares</h3>
           <ul className={styles.boundaryList}>
             <li>Hash-verified intake of bank feeds, GL extracts, AP bills, and settlements.</li>
@@ -334,10 +330,6 @@ function CloseGovernanceStream() {
         </div>
 
         <div className={`${styles.boundaryCol} ${styles.boundaryHuman}`}>
-          <div className="cv-eyebrow">
-            <span className="cv-eyebrow-dot" />
-            <span>Human Authority</span>
-          </div>
           <h3>What Authorised Personnel Control</h3>
           <ul className={styles.boundaryList}>
             <li>All reversing journal entries and ledger adjustments in your system of record.</li>
@@ -371,7 +363,7 @@ function CloseGovernanceStream() {
 
       <div className={styles.closeSplit}>
         <div>
-          <h3 style={{ margin: '0 0 14px', fontSize: 16, color: 'var(--cv-navy)' }}>
+          <h3 style={{ margin: '0 0 14px', fontFamily: 'var(--cv-font-ui)', fontSize: 13, fontWeight: 600, letterSpacing: '0.06em', textTransform: 'uppercase', color: 'var(--ed-charcoal)' }}>
             Close dependencies &amp; document completeness
           </h3>
           <div className={styles.depStream}>
@@ -407,7 +399,7 @@ function CloseGovernanceStream() {
             </button>
           </div>
 
-          <h3 style={{ margin: '0 0 6px', fontSize: 15, color: 'var(--cv-navy)' }}>
+          <h3 style={{ margin: '0 0 8px', fontFamily: 'var(--cv-font-ui)', fontSize: 13, fontWeight: 600, letterSpacing: '0.06em', textTransform: 'uppercase', color: 'var(--ed-charcoal)' }}>
             Chronological audit stream
           </h3>
           <ul className={styles.auditStream}>
@@ -450,7 +442,7 @@ export default function CapabilitiesClient() {
   }
 
   return (
-    <div className={styles.page}>
+    <div className={`cv-editorial ${styles.page}`}>
       <WorkbenchDemoProvider>
         {/* SECTION 01 — PRODUCT CAPABILITIES HERO + LIVE SNAPSHOT + WORKBENCH */}
         <section className={styles.heroBand}>
@@ -458,16 +450,12 @@ export default function CapabilitiesClient() {
           <div className={`page-width ${styles.heroInner}`}>
             <div className={styles.heroTopGrid}>
               <div>
-                <div className="cv-eyebrow">
-                  <span className="cv-eyebrow-dot" />
-                  <span>Product Capabilities</span>
-                </div>
                 <h1 className={styles.heroTitle}>
                   Financial intelligence
                   <span>beyond reconciliation.</span>
                 </h1>
                 <p className={styles.heroLede}>
-                  ClientVault connects financial records across ledgers, bank feeds, invoices, and settlements—surfacing discrepancies, linking source evidence, and coordinating accountable close workflows.
+                  Connect ledgers, bank feeds, invoices, and settlements—with linked evidence and accountable close approvals.
                 </p>
                 <div className={styles.heroActions}>
                   <Link className="cv-btn cv-btn-primary" href="/contact">
@@ -509,14 +497,10 @@ export default function CapabilitiesClient() {
             <Reveal>
               <div className={styles.editorialHead}>
                 <div>
-                  <div className="cv-eyebrow">
-                    <span className="cv-eyebrow-dot" />
-                    <span>01 · Reconciliation Engine</span>
-                  </div>
-                  <h2>Cross-system reconciliation without spreadsheet stitching.</h2>
+                  <h2>Cross-system reconciliation.</h2>
                 </div>
                 <p>
-                  Compare general ledgers, bank statements, AP sub-ledgers, vendor invoices, and gateway settlements in one view—isolating duplicates, timing differences, and unmatched lines with direct evidence references.
+                  Compare ledgers, bank statements, AP, invoices, and settlements in one view.
                 </p>
               </div>
 
@@ -560,14 +544,10 @@ export default function CapabilitiesClient() {
             <Reveal>
               <div className={styles.editorialHead}>
                 <div>
-                  <div className="cv-eyebrow cv-eyebrow-light">
-                    <span className="cv-eyebrow-dot" />
-                    <span>02 · Exception Investigation</span>
-                  </div>
-                  <h2>Grouped exception intelligence and root-cause lineage.</h2>
+                  <h2>Exception lineage.</h2>
                 </div>
                 <p>
-                  Related discrepancies collapse into one structured exception linking ledger postings, original invoice references, bank remittance advice, supported exposure estimates, and advisory root-cause context.
+                  Related discrepancies group into one record linking ledger postings, invoices, remittances, and advisory root cause.
                 </p>
               </div>
 
@@ -582,14 +562,10 @@ export default function CapabilitiesClient() {
             <Reveal>
               <div className={styles.editorialHead}>
                 <div>
-                  <div className="cv-eyebrow">
-                    <span className="cv-eyebrow-dot" />
-                    <span>03 · Close Governance</span>
-                  </div>
-                  <h2>Accountable close readiness, approval gates, and audit history.</h2>
+                  <h2>Close readiness and approvals.</h2>
                 </div>
                 <p>
-                  Monitor outstanding reconciliations, unresolved material exceptions, pending client documents, and reviewer assignments while preserving every approval decision chronologically.
+                  Track open reconciliations, material exceptions, pending documents, and chronological approval decisions.
                 </p>
               </div>
 

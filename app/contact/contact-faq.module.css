@@ -10,16 +10,14 @@
   position: relative;
   overflow: hidden;
   background: var(--cv-canvas);
-  padding: 68px 0 88px;
-  border-bottom: 1px solid var(--cv-border);
+  padding: 144px 0 88px;
+  border-bottom: 0;
 }
 
 .heroGlow {
   position: absolute;
   inset: 0;
-  background:
-    radial-gradient(48% 60% at 15% 15%, rgba(37, 179, 169, 0.1) 0%, rgba(37, 179, 169, 0) 70%),
-    radial-gradient(46% 62% at 85% 20%, rgba(118, 98, 168, 0.09) 0%, rgba(118, 98, 168, 0) 70%);
+  background: transparent;
   pointer-events: none;
 }
 
@@ -35,15 +33,17 @@
 .contactTitle {
   margin: 0;
   font-size: clamp(38px, 4.6vw, 56px);
-  font-weight: 600;
-  line-height: 1.05;
-  letter-spacing: -0.036em;
+  font-weight: 400;
+  line-height: 1.08;
+  letter-spacing: -0.008em;
   color: var(--cv-navy);
+  text-wrap: balance;
 }
 
 .contactTitle span {
   display: block;
   color: var(--cv-ink-editorial-muted);
+  text-wrap: balance;
 }
 
 .contactLede {
@@ -55,7 +55,7 @@
 }
 
 .scopingList {
-  border-top: 1px solid var(--cv-border-strong);
+  border-top: 0;
   margin-bottom: 24px;
 }
 
@@ -64,12 +64,12 @@
   grid-template-columns: 36px 1fr;
   gap: 12px;
   padding: 15px 0;
-  border-bottom: 1px solid var(--cv-border);
+  border-bottom: 0;
   align-items: baseline;
 }
 
 .scopingNum {
-  font-family: var(--cv-font-mono);
+  font-family: var(--cv-font-ui);
   font-size: 11.5px;
   font-weight: 600;
   color: var(--cv-teal);
@@ -92,14 +92,14 @@
 .contactMetaBox {
   background: var(--cv-white);
   border: 1px solid var(--cv-border);
-  border-radius: var(--cv-radius-md);
+  border-radius: 0;
   padding: 18px 20px;
 }
 
 .contactMetaRow {
   padding-bottom: 12px;
   margin-bottom: 12px;
-  border-bottom: 1px solid var(--cv-border);
+  border-bottom: 0;
 }
 
 .contactMetaRow:last-child {
@@ -110,7 +110,7 @@
 
 .contactMetaRow span {
   display: block;
-  font-family: var(--cv-font-mono);
+  font-family: var(--cv-font-ui);
   font-size: 10.5px;
   font-weight: 600;
   letter-spacing: 0.05em;
@@ -140,10 +140,10 @@
 /* Form Card */
 .formCard {
   background: var(--cv-white);
-  border: 1px solid var(--cv-border);
-  border-radius: var(--cv-radius-xl);
+  border: 0;
+  border-radius: 0;
   padding: 34px;
-  box-shadow: var(--cv-shadow-md);
+  box-shadow: none;
 }
 
 .formHead {
@@ -153,16 +153,17 @@
   gap: 12px;
   padding-bottom: 18px;
   margin-bottom: 22px;
-  border-bottom: 1px solid var(--cv-border);
+  border-bottom: 0;
   flex-wrap: wrap;
 }
 
 .formTitle {
   margin: 0;
   font-size: 19px;
-  font-weight: 600;
-  letter-spacing: -0.02em;
+  font-weight: 400;
+  letter-spacing: 0;
   color: var(--cv-navy);
+  text-wrap: balance;
 }
 
 .formGrid {
@@ -194,7 +195,7 @@
 .formError {
   margin: 0 0 14px;
   padding: 10px 14px;
-  border-radius: var(--cv-radius-sm);
+  border-radius: 0;
   background: var(--cv-danger-bg);
   color: var(--cv-danger-fg);
   font-size: 13px;
@@ -211,7 +212,7 @@
 .formSuccess {
   margin: 14px 0 0;
   padding: 12px 14px;
-  border-radius: var(--cv-radius-sm);
+  border-radius: 0;
   background: var(--cv-ok-bg);
   color: var(--cv-ok-fg);
   font-size: 13px;
@@ -224,7 +225,7 @@
 .faqSection {
   background: var(--cv-white);
   padding: 84px 0 96px;
-  border-bottom: 1px solid var(--cv-border);
+  border-bottom: 0;
 }
 
 .faqGrid {
@@ -237,10 +238,11 @@
 .faqHeading {
   margin: 0 0 12px;
   font-size: clamp(28px, 3.2vw, 38px);
-  font-weight: 600;
+  font-weight: 400;
   line-height: 1.12;
-  letter-spacing: -0.025em;
+  letter-spacing: 0;
   color: var(--cv-navy);
+  text-wrap: balance;
 }
 
 .faqSub {
@@ -251,11 +253,11 @@
 }
 
 .faqList {
-  border-top: 1px solid var(--cv-border-strong);
+  border-top: 0;
 }
 
 .faqItem {
-  border-bottom: 1px solid var(--cv-border);
+  border-bottom: 0;
 }
 
 .faqItemHeading {
@@ -287,7 +289,7 @@
 .faqTrigger:focus-visible {
   outline: 2px solid var(--cv-accent);
   outline-offset: 3px;
-  border-radius: 4px;
+  border-radius: 0;
 }
 
 .chevron {

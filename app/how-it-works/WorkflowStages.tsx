@@ -12,7 +12,7 @@ const intakeSources = [
     title: 'Trial balance & journal extracts',
     status: 'Structured',
     summary:
-      'Extracts account codes, posting dates, journal references, and net movements while preserving trace IDs back to the accounting system of record.',
+      'Account codes, posting dates, journal refs, and net movements with read-only trace IDs.',
     rawSample: '2026-12-07 | GL-2140 | JRN:4388 | DR 0.00 | CR 86250.00 | "VND INV 8821"',
     fields: ['Account: GL 2140', 'Journal: JE-4388', 'Amount: ₹ 86,250', 'Ref: INV-8821'],
     provenance: 'Ledger extract · Hash-verified intake (read-only)',
@@ -23,7 +23,7 @@ const intakeSources = [
     title: 'Statement feeds & cash activity',
     status: 'Structured',
     summary:
-      'Normalises statement lines, counterparty narrations, UTR references, and value dates for comparison against cash control accounts.',
+      'Statement lines, narrations, UTR references, and value dates indexed for cash matching.',
     rawSample: '07/12/26 | NEFT-UTR-449018 | DEBIT 86,250.00 | NORTHSTAR SUPPLIER SETTLEMENT',
     fields: ['Value Date: 07 Dec', 'UTR: 449018', 'Outflow: ₹ 86,250', 'Counterparty Indexed'],
     provenance: 'Statement line · Value-date indexed',
@@ -34,7 +34,7 @@ const intakeSources = [
     title: 'Vendor bills, receipts & vouchers',
     status: 'Structured',
     summary:
-      'Structures supplier invoice numbers, entity names, tax components, and attachment status to link bills to AP sub-ledgers and payouts.',
+      'Supplier invoice numbers, entities, tax lines, and attachment links mapped to AP bills.',
     rawSample: 'PDF OCR: Supplier Bill #INV-8821 | Tax GST 18% | Total INR 86,250.00',
     fields: ['Invoice: INV-8821', 'Tax: 18% Verified', 'Gross: ₹ 86,250', 'PDF Provenance'],
     provenance: 'Document PDF · Reference linked',
@@ -45,7 +45,7 @@ const intakeSources = [
     title: 'Gateway payouts & clearing batches',
     status: 'Structured',
     summary:
-      'Aligns gateway settlement batches, fee deductions, and payroll summaries with corresponding clearing accounts and bank credits.',
+      'Gateway batches, fee deductions, and payroll clearing aligned with bank settlements.',
     rawSample: 'BATCH_ID=B-309 | GROSS=126400.00 | SETTLEMENT=T+1 | CLEARING=GL-1180',
     fields: ['Batch: B-309', 'Gross: ₹ 1,26,400', 'Timing: T+1', 'Clearing: GL 1180'],
     provenance: 'Settlement CSV · Batch-key indexed',
@@ -144,10 +144,6 @@ export default function WorkflowStages() {
           <Reveal>
             <div className={styles.stageHeaderWide}>
               <div>
-                <div className="cv-eyebrow">
-                  <span className="cv-eyebrow-dot" />
-                  <span>Stage 01</span>
-                </div>
                 <h2 className={styles.stageTitle}>
                   01. Source record intake with preserved provenance.
                 </h2>
@@ -222,10 +218,6 @@ export default function WorkflowStages() {
           <Reveal>
             <div className={styles.stageHeaderWide}>
               <div>
-                <div className="cv-eyebrow cv-eyebrow-light">
-                  <span className="cv-eyebrow-dot" />
-                  <span>Stages 02–03</span>
-                </div>
                 <h2 className={styles.stageTitle}>
                   02–03. Compare across systems and group exceptions.
                 </h2>
@@ -352,10 +344,6 @@ export default function WorkflowStages() {
           <Reveal>
             <div className={styles.stageHeaderWide}>
               <div>
-                <div className="cv-eyebrow">
-                  <span className="cv-eyebrow-dot" />
-                  <span>Stage 04</span>
-                </div>
                 <h2 className={styles.stageTitle}>
                   04. Review, approve, and preserve the audit record.
                 </h2>

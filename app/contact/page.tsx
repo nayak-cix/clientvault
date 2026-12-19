@@ -27,55 +27,55 @@ const faqs = [
     id: 'what-clientvault-does',
     question: 'What does ClientVault do?',
     answer:
-      'ClientVault is a financial close and exception intelligence platform that helps accounting teams reconcile records across systems, investigate discrepancies with linked evidence, and track month-end close readiness across client portfolios.',
+      'Cross-system reconciliation, evidence-linked exception investigation, and month-end close readiness tracking across client portfolios.',
   },
   {
     id: 'who-should-use-clientvault',
     question: 'Who should use ClientVault?',
     answer:
-      'ClientVault is built for accounting firms, bookkeeping practices, controllers, and senior review teams managing recurring reconciliations, open client queries, and multi-entity month-end close cycles.',
+      'Accounting firms, bookkeeping practices, controllers, and review teams managing multi-entity close cycles.',
   },
   {
     id: 'how-reconciliation-works',
     question: 'How does financial reconciliation work?',
     answer:
-      'ClientVault compares corresponding entries across general ledgers, bank statements, vendor invoices, payroll summaries, and payment settlement reports within one review process, surfacing matched, partially matched, and unmatched items together.',
+      'Compares general ledgers, bank statements, invoices, payroll, and settlements—surfacing matched, partial, and unmatched items together.',
   },
   {
     id: 'how-ai-identifies-exceptions',
     question: 'How does AI identify transaction exceptions?',
     answer:
-      'The platform analyses relationships across uploaded or connected financial records to detect balance variances, unmatched payments, duplicate invoice references, timing differences, and missing supporting documents, grouping related discrepancies into structured exceptions.',
+      'Flags balance variances, unmatched payments, duplicates, timing differences, and missing documents as grouped exceptions.',
   },
   {
     id: 'human-control-over-approvals',
     question: 'Do accountants retain control over approvals?',
     answer:
-      'Yes. ClientVault supports professional judgement and never silently posts journal entries or accounting adjustments. Automated workflows can route requests and prepare evidence, while authorised personnel retain final review and financial approval.',
+      'Yes. ClientVault never silently posts journal entries or adjustments; authorised personnel retain final review and financial approval.',
   },
   {
     id: 'investigation-and-evidence',
     question: 'How do investigation and supporting evidence work?',
     answer:
-      'Each flagged exception links directly to its underlying ledger entries, statement lines, and supporting documents alongside an explanation of why it was flagged and the required next action, so reviewers do not have to search across separate files.',
+      'Each exception links directly to its ledger entries, statement lines, source PDFs, flagging rationale, and required action.',
   },
   {
     id: 'audit-trails-and-oversight',
     question: 'How does ClientVault support audit trails and financial oversight?',
     answer:
-      'Every exception assignment, evidence request, classification change, reviewer note, and approval decision is recorded chronologically with actor identity and period context, giving partners and auditors a traceable close record.',
+      'Assignments, evidence requests, classifications, notes, and approvals record chronologically with actor identity and period context.',
   },
   {
     id: 'deployment-and-security',
     question: 'How is ClientVault deployed and how is firm data handled?',
     answer:
-      'For initial evaluation and controlled pilots, ClientVault can be supplied as a locally runnable application within a firm-managed environment, allowing your team to assess the workflow without first moving sensitive records into a public cloud service.',
+      'Initial pilots run locally inside your firm’s environment—no public cloud migration required to evaluate sensitive records.',
   },
   {
     id: 'request-demonstration',
     question: 'How can our firm request a demonstration?',
     answer:
-      'Use the enquiry form above or email hello@clientvault.example with your firm name, approximate client portfolio size, and current reconciliation workflow. Our team will arrange a product walkthrough and discuss an appropriate pilot scope.',
+      'Submit the form above or email hello@clientvault.example with your firm name, client count, and reconciliation workflow.',
   },
 ];
 
@@ -158,22 +158,18 @@ export default function Contact() {
   }
 
   return (
-    <div className={styles.contactPage}>
+    <div className={`cv-editorial ${styles.contactPage}`}>
       {/* SECTION 01 — CONVERSION-FOCUSED SPLIT-SCREEN STAGE */}
       <section className={styles.heroSplitBand}>
         <div className={styles.heroGlow} aria-hidden="true" />
         <div className={`page-width ${styles.contactGrid}`}>
           <div>
-            <div className="cv-eyebrow">
-              <span className="cv-eyebrow-dot" />
-              <span>Contact &amp; Pilot Scoping</span>
-            </div>
             <h1 className={styles.contactTitle}>
               Start a
               <span>conversation.</span>
             </h1>
             <p className={styles.contactLede}>
-              Tell us how your firm manages monthly close and reconciliations so we can arrange a walkthrough and scope a controlled evaluation.
+              Share your monthly close workflow to arrange a walkthrough and scope a pilot.
             </p>
 
             <div className={styles.scopingList} aria-label="Pilot scoping process">
@@ -206,7 +202,7 @@ export default function Contact() {
 
           <form className={styles.formCard} onSubmit={submit} noValidate>
             <div className={styles.formHead}>
-              <h2 className={styles.formTitle}>Product &amp; pilot enquiry</h2>
+              <h2 className={styles.formTitle}>Pilot enquiry</h2>
               <span className="cv-pill cv-pill-teal">Direct mail draft</span>
             </div>
 
@@ -309,15 +305,11 @@ export default function Contact() {
       <section className={styles.faqSection} aria-labelledby="contact-faqs-heading">
         <div className={`page-width ${styles.faqGrid}`}>
           <div>
-            <div className="cv-eyebrow">
-              <span className="cv-eyebrow-dot" />
-              <span>Operational Clarity</span>
-            </div>
             <h2 id="contact-faqs-heading" className={styles.faqHeading}>
-              Frequently asked questions
+              Questions
             </h2>
             <p className={styles.faqSub}>
-              Answers on reconciliation workflows, advisory AI boundaries, local evaluation, and audit logs.
+              Reconciliation, advisory AI boundaries, local evaluation, and audit trails.
             </p>
           </div>
 

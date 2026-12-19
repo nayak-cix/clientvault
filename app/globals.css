@@ -1051,36 +1051,8 @@ textarea:focus-visible {
 }
 
 /* ==========================================================================
-   SEMANTIC STATUS PILLS, TAGS & EYEBROWS
+   SEMANTIC STATUS PILLS & TAGS
    ========================================================================== */
-.cv-eyebrow {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  font-family: var(--cv-font-mono);
-  font-size: 11px;
-  font-weight: 600;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-  color: var(--cv-teal);
-  margin-bottom: 14px;
-}
-
-.cv-eyebrow-dot {
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background: var(--cv-teal);
-}
-
-.cv-eyebrow-light {
-  color: var(--cv-teal-light);
-}
-
-.cv-eyebrow-light .cv-eyebrow-dot {
-  background: var(--cv-teal-light);
-}
-
 .cv-pill {
   display: inline-flex;
   align-items: center;
@@ -1328,4 +1300,673 @@ textarea:focus-visible {
     align-items: flex-start;
     gap: 12px;
   }
+}
+
+/* ==========================================================================
+   SCOPED EDITORIAL DESIGN SYSTEM (.cv-editorial)
+   Applies to public pages, Header, and Footer ONLY.
+   Firm Access (/firm-access) & Dashboard (/dashboard) remain 100% excluded.
+   Palette: #faf9f5 (canvas) · #e3dacc (beige) · #2c2b26 (charcoal)
+            #c7dedc (muted teal) · #141414 (deep black)
+   ========================================================================== */
+.cv-editorial {
+  /* Palette Tokens */
+  --ed-bg: #faf9f5;
+  --ed-surface: #ffffff;
+  --ed-beige: #e3dacc;
+  --ed-beige-soft: #f2ede3;
+  --ed-charcoal: #2c2b26;
+  --ed-teal: #c7dedc;
+  --ed-teal-ink: #1e4240;
+  --ed-black: #141414;
+  --ed-ink: #2c2b26;
+  --ed-ink-muted: #5b584f;
+  --ed-rule: rgba(20, 20, 20, 0.14);
+  --ed-rule-strong: rgba(20, 20, 20, 0.28);
+
+  /* Override shared surface/ink vars ONLY inside .cv-editorial */
+  --cv-ivory: #faf9f5;
+  --cv-ivory-soft: #f2ede3;
+  --cv-canvas: #faf9f5;
+  --cv-stone: #e3dacc;
+  --cv-stone-deep: #d5c9b8;
+  --cv-navy: #141414;
+  --cv-navy-deep: #141414;
+  --cv-navy-soft: #2c2b26;
+  --cv-ink: #2c2b26;
+  --cv-ink-strong: #141414;
+  --cv-ink-secondary: #403e37;
+  --cv-ink-muted: #5b584f;
+  --cv-ink-subtle: #6e6a60;
+  --cv-teal: #1e4240;
+  --cv-teal-hover: #141414;
+  --cv-teal-soft: #c7dedc;
+  --cv-teal-ice: #c7dedc;
+  --cv-teal-light: #c7dedc;
+  --cv-teal-border: rgba(30, 66, 64, 0.28);
+  --cv-border: rgba(20, 20, 20, 0.12);
+  --cv-border-strong: rgba(20, 20, 20, 0.24);
+
+  /* Sharp-Corner Radii */
+  --cv-radius-xs: 0px;
+  --cv-radius-sm: 0px;
+  --cv-radius-md: 0px;
+  --cv-radius-lg: 0px;
+  --cv-radius-xl: 0px;
+  --cv-radius-2xl: 0px;
+  --cv-radius-pill: 0px;
+
+  /* Editorial Font Tokens */
+  --cv-font-display: "Instrument Serif", Georgia, "Times New Roman", serif;
+  --cv-font-body-serif: "Source Serif 4", Georgia, Cambria, serif;
+  --cv-font-ui: "IBM Plex Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --cv-font-sans: var(--cv-font-ui);
+
+  /* Spacing Scale */
+  --cv-sp-1: 4px;
+  --cv-sp-2: 8px;
+  --cv-sp-3: 16px;
+  --cv-sp-4: 24px;
+  --cv-sp-5: 36px;
+  --cv-sp-6: 56px;
+  --cv-sp-7: 80px;
+  --cv-sp-8: 108px;
+
+  /* Base operational UI font inside editorial shell */
+  font-family: var(--cv-font-ui);
+  color: var(--ed-ink);
+  background: var(--ed-bg);
+}
+
+/* Editorial headings -> Instrument Serif (coherent scale, zero faux-bold, balanced wrap) */
+.cv-editorial h1,
+.cv-editorial h2,
+.cv-editorial h3 {
+  font-family: var(--cv-font-display);
+  font-weight: 400;
+  text-wrap: balance;
+}
+
+.cv-editorial h1 {
+  font-size: clamp(42px, 5vw, 66px);
+  line-height: 1.04;
+  letter-spacing: -0.012em;
+  max-width: 15ch;
+}
+
+.cv-editorial h2 {
+  font-size: clamp(30px, 3.2vw, 42px);
+  line-height: 1.12;
+  letter-spacing: -0.006em;
+  max-width: 24ch;
+}
+
+.cv-editorial h3 {
+  font-size: 23px;
+  line-height: 1.24;
+  letter-spacing: 0;
+}
+
+/* Keep compact FAQ accordion questions crisp in IBM Plex Sans */
+.cv-editorial h3 button {
+  font-family: var(--cv-font-ui);
+  font-size: 15.5px;
+  font-weight: 500;
+  line-height: 1.4;
+  letter-spacing: 0;
+}
+
+/* Main descriptive body text -> Source Serif 4 (comfortable editorial measure) */
+.cv-editorial p {
+  font-family: var(--cv-font-body-serif);
+  font-weight: 400;
+  line-height: 1.62;
+  max-width: 60ch;
+}
+
+/* Keep centered section lead paragraphs balanced */
+.cv-editorial section > div > div > p {
+  text-wrap: pretty;
+}
+
+/* Operational UI, controls, tables, metadata -> IBM Plex Sans + tabular-nums */
+.cv-editorial nav,
+.cv-editorial button,
+.cv-editorial input,
+.cv-editorial select,
+.cv-editorial textarea,
+.cv-editorial label,
+.cv-editorial label > span,
+.cv-editorial table,
+.cv-editorial th,
+.cv-editorial td,
+.cv-editorial .cv-btn,
+.cv-editorial .cv-pill,
+.cv-editorial .cv-demo-badge,
+.cv-editorial .cv-inline-link,
+.cv-editorial .cv-inline-link-light,
+.cv-editorial .footer-col h3,
+.cv-editorial .footer-col a,
+.cv-editorial .footer-legal-links a,
+.cv-editorial .footer-copyright,
+.cv-editorial .footer-brand-note {
+  font-family: var(--cv-font-ui);
+}
+
+.cv-editorial table,
+.cv-editorial td,
+.cv-editorial th,
+.cv-editorial .tabular {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Sharp-corner institutional geometry for all eligible rectangular UI elements */
+.cv-editorial .cv-btn,
+.cv-editorial .cv-input,
+.cv-editorial .cv-select,
+.cv-editorial .cv-textarea,
+.cv-editorial .cv-pill,
+.cv-editorial .cv-demo-badge,
+.cv-editorial .nav-capsule-main,
+.cv-editorial .nav-capsule-actions,
+.cv-editorial .nav-trigger,
+.cv-editorial .nav-link,
+.cv-editorial .nav-cta,
+.cv-editorial .firm-access-link,
+.cv-editorial .mobile-menu-toggle,
+.cv-editorial .mobile-close-btn,
+.cv-editorial .mobile-sheet,
+.cv-editorial .mobile-acc-link,
+.cv-editorial .mega-menu,
+.cv-editorial .mega-rail-btn,
+.cv-editorial .mega-rail-icon,
+.cv-editorial .mega-item-link,
+.cv-editorial .footer-card-shell {
+  border-radius: 0 !important;
+}
+
+/* Restrained flat buttons */
+.cv-editorial .cv-btn {
+  min-height: 42px;
+  padding: 0 22px;
+  font-size: 13px;
+  font-weight: 500;
+  letter-spacing: 0.02em;
+  box-shadow: none !important;
+}
+
+.cv-editorial .cv-btn-primary {
+  background: var(--ed-black);
+  border-color: var(--ed-black);
+  color: var(--ed-bg);
+}
+
+.cv-editorial .cv-btn-primary:hover {
+  background: var(--ed-charcoal);
+  border-color: var(--ed-charcoal);
+}
+
+.cv-editorial .cv-btn-secondary {
+  background: transparent;
+  border-color: var(--ed-rule-strong);
+  color: var(--ed-black);
+}
+
+.cv-editorial .cv-btn-secondary:hover {
+  background: var(--ed-beige-soft);
+  border-color: var(--ed-black);
+}
+
+/* Floating Sharp-Rectangular Header — TWO independent containers (main nav + actions) */
+.site-header.cv-editorial {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  padding: 14px 0 0;
+  background: transparent;
+  border-bottom: 0;
+}
+
+.site-header.cv-editorial .nav-shell {
+  width: min(1240px, calc(100% - 40px));
+}
+
+.site-header.cv-editorial .nav-bar-group {
+  background: transparent;
+  border: 0;
+  box-shadow: none;
+  padding: 0;
+  gap: 12px;
+  min-height: 62px;
+}
+
+.site-header.cv-editorial.is-scrolled .nav-bar-group {
+  border-color: transparent;
+  box-shadow: none;
+}
+
+.site-header.cv-editorial .nav-capsule-main {
+  height: 62px;
+  padding: 0 24px;
+  background: #ffffff;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  border: 1px solid rgba(20, 20, 20, 0.14);
+  box-shadow: 0 6px 24px rgba(20, 20, 20, 0.055);
+}
+
+.site-header.cv-editorial .nav-capsule-actions {
+  height: 62px;
+  gap: 12px;
+  padding: 0 10px 0 18px;
+  background: #ffffff;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  border: 1px solid rgba(20, 20, 20, 0.14);
+  box-shadow: 0 6px 24px rgba(20, 20, 20, 0.055);
+}
+
+.site-header.cv-editorial.is-scrolled .nav-capsule-main,
+.site-header.cv-editorial.is-scrolled .nav-capsule-actions {
+  border-color: rgba(20, 20, 20, 0.22);
+  box-shadow: 0 10px 30px rgba(20, 20, 20, 0.08);
+}
+
+.site-header.cv-editorial .main-nav {
+  gap: 8px;
+}
+
+/* Slightly larger main navigation buttons (+1–1.5pt) */
+.site-header.cv-editorial .nav-trigger,
+.site-header.cv-editorial .nav-link {
+  font-family: var(--cv-font-ui);
+  font-size: 14.5px;
+  font-weight: 500;
+  letter-spacing: 0.01em;
+  color: var(--ed-charcoal);
+  padding: 9px 15px;
+}
+
+.site-header.cv-editorial .nav-trigger:hover,
+.site-header.cv-editorial .nav-link:hover,
+.site-header.cv-editorial .nav-trigger.is-open {
+  background: var(--ed-beige-soft);
+  color: var(--ed-black);
+}
+
+.site-header.cv-editorial .nav-capsule-bridge {
+  display: none;
+}
+
+.site-header.cv-editorial .nav-trigger.active,
+.site-header.cv-editorial .nav-link.active {
+  background: var(--ed-teal);
+  color: var(--ed-black);
+}
+
+.site-header.cv-editorial .nav-cta {
+  height: 40px;
+  padding: 0 20px;
+  background: var(--ed-black);
+  color: var(--ed-bg);
+  font-family: var(--cv-font-ui);
+  font-size: 12.5px;
+  font-weight: 500;
+  letter-spacing: 0.04em;
+}
+
+.site-header.cv-editorial .nav-cta:hover {
+  background: var(--ed-charcoal);
+}
+
+.site-header.cv-editorial .firm-access-link {
+  font-family: var(--cv-font-ui);
+  font-size: 13px;
+  font-weight: 500;
+  letter-spacing: 0.03em;
+  color: var(--ed-charcoal);
+  padding: 9px 12px;
+}
+
+/* Spacious Multi-Column Sharp-Corner Mega Menu */
+.site-header.cv-editorial .mega-menu {
+  top: calc(100% + 8px);
+  left: 0;
+  transform: none;
+  width: 100%;
+  background: #ffffff;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  border: 1px solid rgba(20, 20, 20, 0.16);
+  box-shadow: 0 18px 42px rgba(20, 20, 20, 0.09);
+  padding: 32px 36px;
+  display: grid;
+  grid-template-columns: 220px minmax(0, 1fr);
+  gap: 36px;
+  animation: none;
+}
+
+.site-header.cv-editorial .mega-columns-intro {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding-right: 28px;
+  border-right: 1px solid var(--ed-rule);
+}
+
+.site-header.cv-editorial .mega-columns-summary {
+  margin: 0;
+  font-family: var(--cv-font-display);
+  font-size: 24px;
+  line-height: 1.18;
+  color: var(--ed-black);
+}
+
+.site-header.cv-editorial .mega-columns-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0;
+}
+
+.site-header.cv-editorial .mega-col {
+  padding: 0 24px;
+  border-left: 1px solid var(--ed-rule);
+}
+
+.site-header.cv-editorial .mega-col:first-child {
+  padding-left: 0;
+  border-left: 0;
+}
+
+.site-header.cv-editorial .mega-col:last-child {
+  padding-right: 0;
+}
+
+.site-header.cv-editorial .mega-col-heading {
+  margin: 0 0 14px;
+  font-family: var(--cv-font-ui);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+  color: var(--ed-ink-muted);
+}
+
+.site-header.cv-editorial .mega-col.is-current .mega-col-heading {
+  color: var(--ed-black);
+}
+
+.site-header.cv-editorial .mega-col-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.site-header.cv-editorial .mega-item-link {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 10px 12px;
+  margin-inline: -12px;
+  border: 0;
+  background: transparent;
+  transition: background 0.14s ease;
+}
+
+.site-header.cv-editorial .mega-item-link:hover {
+  background: var(--ed-beige-soft);
+}
+
+.site-header.cv-editorial .mega-item-link strong {
+  font-family: var(--cv-font-ui);
+  font-size: 13.5px;
+  font-weight: 500;
+  color: var(--ed-black);
+}
+
+.site-header.cv-editorial .mega-item-link:hover strong {
+  color: var(--ed-teal-ink);
+}
+
+.site-header.cv-editorial .mega-item-link span {
+  font-family: var(--cv-font-body-serif);
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--ed-ink-muted);
+}
+
+.mobile-overlay.cv-editorial {
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  background: rgba(20, 20, 20, 0.45);
+}
+
+.mobile-overlay.cv-editorial .mobile-sheet {
+  background: var(--ed-bg);
+  border: 1px solid var(--ed-rule-strong);
+  box-shadow: none;
+}
+
+/* Distinctive Editorial Footer — Oversized Faded Bold Wordmark + Subtle Animated Gradient */
+@keyframes cvEditorialFooterDrift {
+  0% {
+    background-position: 0% 50%;
+    transform: translate3d(0, 0, 0);
+  }
+  50% {
+    background-position: 100% 45%;
+    transform: translate3d(-1.5%, 1%, 0);
+  }
+  100% {
+    background-position: 20% 80%;
+    transform: translate3d(1%, -1%, 0);
+  }
+}
+
+.site-footer.cv-editorial {
+  position: relative;
+  overflow: hidden;
+  background: #f2ede3;
+  padding: 84px 0 40px;
+  border-top: 0;
+}
+
+.site-footer.cv-editorial .footer-horizon-glow {
+  display: block;
+  position: absolute;
+  inset: -12%;
+  background: linear-gradient(
+    125deg,
+    #faf9f5 0%,
+    #e3dacc 34%,
+    #c7dedc 68%,
+    #f2ede3 100%
+  );
+  background-size: 200% 200%;
+  opacity: 0.72;
+  animation: cvEditorialFooterDrift 28s ease-in-out infinite alternate;
+  will-change: transform, background-position;
+  pointer-events: none;
+  z-index: 0;
+}
+
+.site-footer.cv-editorial .footer-contour-art {
+  display: none;
+}
+
+.site-footer.cv-editorial .footer-card-shell {
+  width: min(1240px, calc(100% - 40px));
+  background: transparent;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  border: 0;
+  box-shadow: none;
+  padding: 0;
+}
+
+.site-footer.cv-editorial .footer-top-grid {
+  grid-template-columns: minmax(200px, 0.6fr) minmax(0, 1.4fr);
+  gap: 64px;
+}
+
+.site-footer.cv-editorial .footer-columns {
+  gap: 36px;
+}
+
+.site-footer.cv-editorial .footer-col {
+  padding-top: 0;
+  gap: 12px;
+  border-top: 0;
+}
+
+.site-footer.cv-editorial .footer-col h3 {
+  font-family: var(--cv-font-ui);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.09em;
+  color: var(--ed-charcoal);
+}
+
+.site-footer.cv-editorial .footer-col a {
+  font-family: var(--cv-font-ui);
+  font-size: 14px;
+  font-weight: 400;
+  color: var(--ed-black);
+}
+
+.site-footer.cv-editorial .footer-col a:hover {
+  color: var(--ed-teal-ink);
+  transform: none;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.site-footer.cv-editorial .footer-brand-note {
+  font-family: var(--cv-font-body-serif);
+  font-size: 14px;
+  line-height: 1.55;
+  color: var(--ed-charcoal);
+}
+
+.site-footer.cv-editorial .footer-wordmark-stage {
+  margin-top: 72px;
+  margin-bottom: 24px;
+  padding-top: 0;
+  border-top: 0;
+}
+
+.site-footer.cv-editorial .footer-signature-lockup {
+  font-family: var(--cv-font-ui);
+  font-size: clamp(52px, 12.8vw, 188px);
+  font-weight: 700;
+  line-height: 0.9;
+  letter-spacing: -0.04em;
+  color: rgba(20, 20, 20, 0.085);
+}
+
+.site-footer.cv-editorial .footer-signature-mark {
+  opacity: 0.14;
+}
+
+.site-footer.cv-editorial .footer-legal-strip {
+  border-top: 0;
+  padding-top: 16px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .site-footer.cv-editorial .footer-horizon-glow {
+    animation: none !important;
+    transform: none !important;
+  }
+}
+
+@media (max-width: 1024px) {
+  .site-header.cv-editorial .nav-bar-group {
+    padding: 0;
+  }
+
+  .site-footer.cv-editorial {
+    padding: 56px 0 28px;
+  }
+
+  .site-footer.cv-editorial .footer-card-shell {
+    padding: 0;
+  }
+
+  .site-footer.cv-editorial .footer-wordmark-stage {
+    margin-top: 48px;
+    margin-bottom: 20px;
+  }
+}
+
+@media (max-width: 640px) {
+  .site-header.cv-editorial {
+    padding: 10px 0 0;
+  }
+
+  .site-header.cv-editorial .nav-shell {
+    width: calc(100% - 24px);
+  }
+
+  .site-header.cv-editorial .nav-bar-group {
+    padding: 0;
+    min-height: 54px;
+  }
+
+  .site-header.cv-editorial .nav-capsule-main {
+    height: 54px;
+    padding: 0 12px 0 16px;
+  }
+
+  .site-footer.cv-editorial .footer-card-shell {
+    width: calc(100% - 24px);
+    padding: 0;
+  }
+
+  .site-footer.cv-editorial .footer-top-grid {
+    gap: 36px;
+  }
+
+  .site-footer.cv-editorial .footer-columns {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 28px 20px;
+  }
+}
+
+.cv-editorial .cv-input:focus,
+.cv-editorial .cv-select:focus,
+.cv-editorial .cv-textarea:focus {
+  border-color: var(--ed-black);
+  box-shadow: none;
+  outline: 2px solid var(--ed-teal-ink);
+  outline-offset: -2px;
+}
+
+.cv-editorial .cv-pill {
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  padding: 3px 8px;
+}
+
+.cv-editorial .cv-pill-teal {
+  background: var(--ed-teal);
+  color: var(--ed-black);
+  border-color: rgba(30, 66, 64, 0.35);
+}
+
+.cv-editorial .cv-pill-stone {
+  background: var(--ed-beige-soft);
+  color: var(--ed-charcoal);
+  border-color: var(--ed-rule);
+}
+
+/* Sharp corners on generic form & table surfaces inside editorial pages */
+.cv-editorial table {
+  border-collapse: collapse;
 }

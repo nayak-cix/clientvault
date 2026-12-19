@@ -24,26 +24,26 @@ const menuCategories: MenuCategory[] = [
   {
     id: 'platform',
     label: 'Platform',
-    summary: 'Connected workspaces for cross-system reconciliation and close control.',
+    summary: 'Cross-system reconciliation and close control.',
     items: [
       {
         label: 'Cross-System Reconciliation',
-        description: 'Match general ledgers, bank statements, AP bills & settlements.',
+        description: 'Match ledgers, statements, AP, and settlements.',
         href: '/capabilities#reconciliation',
       },
       {
         label: 'Exception Intelligence',
-        description: 'Grouped discrepancies with linked invoices, remittances & root cause.',
+        description: 'Grouped variances with linked source evidence.',
         href: '/capabilities#exceptions',
       },
       {
-        label: 'Close Readiness Governance',
-        description: 'Dependency checks, reviewer routing & partner sign-off gates.',
+        label: 'Close Readiness',
+        description: 'Dependency checks and partner sign-off gates.',
         href: '/capabilities#close-readiness',
       },
       {
         label: 'Interactive Workbench',
-        description: 'Explore the firm portal demonstration with illustrative records.',
+        description: 'Demonstration portal with illustrative records.',
         href: '/firm-access?mode=demo',
       },
     ],
@@ -51,26 +51,26 @@ const menuCategories: MenuCategory[] = [
   {
     id: 'workflow',
     label: 'Workflow',
-    summary: 'How source records move through intake, verification, and sign-off.',
+    summary: 'Intake, verification, and partner approval.',
     items: [
       {
-        label: 'Four-Stage Close Workflow',
-        description: 'Walk through intake, matching, exception grouping & partner sign-off.',
+        label: 'Four-Stage Workflow',
+        description: 'Intake, matching, grouping, and sign-off.',
         href: '/how-it-works',
       },
       {
         label: 'All Capabilities',
-        description: 'Inspect the complete interactive reconciliation & audit environment.',
+        description: 'Reconciliation and audit workspace overview.',
         href: '/capabilities',
       },
       {
-        label: 'Security & Control Layers',
-        description: 'Source provenance, dual-actor duties, RLS isolation & immutable logs.',
+        label: 'Security & Controls',
+        description: 'Provenance, dual-actor SoD, and RLS isolation.',
         href: '/#trust',
       },
       {
         label: 'Request a Walkthrough',
-        description: 'Arrange a technical session around your close calendar.',
+        description: 'Scope a session around your close calendar.',
         href: '/contact',
       },
     ],
@@ -78,57 +78,31 @@ const menuCategories: MenuCategory[] = [
   {
     id: 'company',
     label: 'Company',
-    summary: 'Commercial scope, pilot evaluation, and authorised firm access.',
+    summary: 'Scope, pilots, and authorised access.',
     items: [
       {
-        label: 'Platform Overview',
-        description: 'ClientVault architecture, advisory AI boundaries, and firm control.',
+        label: 'Overview',
+        description: 'Architecture and advisory AI boundaries.',
         href: '/',
       },
       {
         label: 'Pricing & Scope',
-        description: 'Pilot evaluation, firm-wide rollout, and deployment assessment.',
+        description: 'Pilots, rollouts, and deployment assessment.',
         href: '/pricing',
       },
       {
         label: 'Firm Access',
-        description: 'Sign in to an authorised accounting firm close workspace.',
+        description: 'Authorised accounting firm sign-in.',
         href: '/firm-access',
       },
       {
         label: 'Contact & FAQs',
-        description: 'Speak with the ClientVault team or review operational FAQs.',
+        description: 'Enquiries and operational documentation.',
         href: '/contact',
       },
     ],
   },
 ];
-
-function CategoryIcon({ id }: { id: MenuCategoryId }) {
-  if (id === 'platform') {
-    return (
-      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-        <rect x="3" y="3" width="8" height="8" rx="1.5" stroke="currentColor" strokeWidth="1.75" />
-        <rect x="13" y="3" width="8" height="8" rx="1.5" stroke="currentColor" strokeWidth="1.75" />
-        <rect x="3" y="13" width="8" height="8" rx="1.5" stroke="currentColor" strokeWidth="1.75" />
-        <rect x="13" y="13" width="8" height="8" rx="1.5" stroke="currentColor" strokeWidth="1.75" />
-      </svg>
-    );
-  }
-  if (id === 'workflow') {
-    return (
-      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-        <path d="M4 6h16M4 12h10M4 18h14" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" />
-      </svg>
-    );
-  }
-  return (
-    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-      <circle cx="12" cy="8" r="4" stroke="currentColor" strokeWidth="1.75" />
-      <path d="M5 20a7 7 0 0 1 14 0" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" />
-    </svg>
-  );
-}
 
 export default function Header() {
   const pathname = usePathname();
@@ -140,6 +114,7 @@ export default function Header() {
 
   const shellRef = useRef<HTMLDivElement | null>(null);
   const closeTimerRef = useRef<number | null>(null);
+  const lastTriggerRef = useRef<HTMLButtonElement | null>(null);
   const lastScrollY = useRef(0);
   const ticking = useRef(false);
   const overlayOpenRef = useRef(false);
@@ -201,7 +176,12 @@ export default function Header() {
 
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
-        setActiveMenu(null);
+        setActiveMenu((prev) => {
+          if (prev !== null) {
+            window.requestAnimationFrame(() => lastTriggerRef.current?.focus());
+          }
+          return null;
+        });
         setMobileOpen(false);
       }
     };
@@ -259,14 +239,16 @@ export default function Header() {
     }, 180);
   }
 
-  function handleTriggerClick(id: MenuCategoryId) {
+  function handleTriggerClick(id: MenuCategoryId, el?: HTMLButtonElement | null) {
     clearCloseTimer();
+    if (el) lastTriggerRef.current = el;
     setActiveMenu((prev) => (prev === id ? null : id));
   }
 
-  function handleTriggerEnter(id: MenuCategoryId) {
+  function handleTriggerEnter(id: MenuCategoryId, el?: HTMLButtonElement | null) {
     if (typeof window !== 'undefined' && window.innerWidth < 1024) return;
     clearCloseTimer();
+    if (el) lastTriggerRef.current = el;
     setActiveMenu(id);
   }
 
@@ -288,7 +270,7 @@ export default function Header() {
   return (
     <>
       <header
-        className={`site-header${hidden ? ' is-hidden' : ''}${scrolled ? ' is-scrolled' : ''}`}
+        className={`site-header cv-editorial${hidden ? ' is-hidden' : ''}${scrolled ? ' is-scrolled' : ''}`}
         onFocusCapture={() => setHidden(false)}
       >
         <div
@@ -322,8 +304,8 @@ export default function Header() {
                       }`}
                       aria-expanded={isOpen}
                       aria-controls="desktop-mega-menu"
-                      onClick={() => handleTriggerClick(cat.id)}
-                      onMouseEnter={() => handleTriggerEnter(cat.id)}
+                      onClick={(e) => handleTriggerClick(cat.id, e.currentTarget)}
+                      onMouseEnter={(e) => handleTriggerEnter(cat.id, e.currentTarget)}
                     >
                       <span>{cat.label}</span>
                       <svg
@@ -333,7 +315,7 @@ export default function Header() {
                         viewBox="0 0 24 24"
                         fill="none"
                         stroke="currentColor"
-                        strokeWidth="2"
+                        strokeWidth="1.75"
                         strokeLinecap="round"
                         strokeLinejoin="round"
                         aria-hidden="true"
@@ -343,24 +325,6 @@ export default function Header() {
                     </button>
                   );
                 })}
-
-                <Link
-                  href="/capabilities"
-                  className={pathname === '/capabilities' ? 'nav-link active' : 'nav-link'}
-                  onMouseEnter={clearCloseTimer}
-                  onClick={() => setActiveMenu(null)}
-                >
-                  Capabilities
-                </Link>
-
-                <Link
-                  href="/how-it-works"
-                  className={pathname === '/how-it-works' ? 'nav-link active' : 'nav-link'}
-                  onMouseEnter={clearCloseTimer}
-                  onClick={() => setActiveMenu(null)}
-                >
-                  How It Works
-                </Link>
 
                 <Link
                   href="/pricing"
@@ -378,8 +342,8 @@ export default function Header() {
                   }`}
                   aria-expanded={activeMenu === 'company'}
                   aria-controls="desktop-mega-menu"
-                  onClick={() => handleTriggerClick('company')}
-                  onMouseEnter={() => handleTriggerEnter('company')}
+                  onClick={(e) => handleTriggerClick('company', e.currentTarget)}
+                  onMouseEnter={(e) => handleTriggerEnter('company', e.currentTarget)}
                 >
                   <span>Company</span>
                   <svg
@@ -389,7 +353,7 @@ export default function Header() {
                     viewBox="0 0 24 24"
                     fill="none"
                     stroke="currentColor"
-                    strokeWidth="2"
+                    strokeWidth="1.75"
                     strokeLinecap="round"
                     strokeLinejoin="round"
                     aria-hidden="true"
@@ -441,55 +405,44 @@ export default function Header() {
             </div>
           </div>
 
-          {/* Desktop Floating Mega Menu */}
+          {/* Desktop Spacious Multi-Column Floating Mega Menu */}
           {activeMenu !== null && (
             <div
               id="desktop-mega-menu"
-              className="mega-menu"
+              className="mega-menu mega-menu-columns"
               role="region"
               aria-label={`${currentCategory.label} navigation`}
             >
-              <div className="mega-rail" role="tablist" aria-label="Menu sections">
-                {menuCategories.map((cat) => {
-                  const selected = cat.id === currentCategory.id;
-                  return (
-                    <button
-                      key={cat.id}
-                      type="button"
-                      role="tab"
-                      aria-selected={selected}
-                      className={`mega-rail-btn${selected ? ' is-active' : ''}`}
-                      onClick={() => setActiveMenu(cat.id)}
-                      onMouseEnter={() => setActiveMenu(cat.id)}
-                    >
-                      <span className="mega-rail-icon">
-                        <CategoryIcon id={cat.id} />
-                      </span>
-                      <span>{cat.label}</span>
-                    </button>
-                  );
-                })}
+              <div className="mega-columns-intro">
+                <p className="mega-columns-summary">{currentCategory.summary}</p>
               </div>
 
-              <div className="mega-content" role="tabpanel">
-                <div className="mega-content-head">
-                  <strong>{currentCategory.label}</strong>
-                  <span>{currentCategory.summary}</span>
-                </div>
-
-                <div className="mega-links-grid">
-                  {currentCategory.items.map((item) => (
-                    <Link
-                      key={`${currentCategory.id}-${item.label}`}
-                      href={item.href}
-                      className="mega-item-link"
-                      onClick={() => setActiveMenu(null)}
+              <div className="mega-columns-grid">
+                {menuCategories.map((cat) => {
+                  const isCurrent = cat.id === currentCategory.id;
+                  return (
+                    <div
+                      key={cat.id}
+                      className={`mega-col${isCurrent ? ' is-current' : ''}`}
                     >
-                      <strong>{item.label}</strong>
-                      <span>{item.description}</span>
-                    </Link>
-                  ))}
-                </div>
+                      <h3 className="mega-col-heading">{cat.label}</h3>
+                      <ul className="mega-col-list">
+                        {cat.items.map((item) => (
+                          <li key={`${cat.id}-${item.label}`}>
+                            <Link
+                              href={item.href}
+                              className="mega-item-link"
+                              onClick={() => setActiveMenu(null)}
+                            >
+                              <strong>{item.label}</strong>
+                              <span>{item.description}</span>
+                            </Link>
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  );
+                })}
               </div>
             </div>
           )}
@@ -500,7 +453,7 @@ export default function Header() {
       {mobileOpen && (
         <div
           id="mobile-navigation-overlay"
-          className="mobile-overlay"
+          className="mobile-overlay cv-editorial"
           role="dialog"
           aria-modal="true"
           aria-label="Mobile navigation"

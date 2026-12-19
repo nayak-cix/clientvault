@@ -12,7 +12,7 @@ export default function Footer() {
   }
 
   return (
-    <footer className="site-footer">
+    <footer className="site-footer cv-editorial">
       <div className="footer-horizon-glow" aria-hidden="true" />
 
       <svg
@@ -38,7 +38,7 @@ export default function Footer() {
               <ClientVaultMark tone="light" size={34} />
             </Link>
             <p className="footer-brand-note">
-              Financial close, cross-system reconciliation, and exception intelligence for accounting firms.
+              Close governance and reconciliation for accounting firms.
             </p>
           </div>
 

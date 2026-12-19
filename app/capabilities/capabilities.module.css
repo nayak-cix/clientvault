@@ -10,16 +10,14 @@
   position: relative;
   overflow: hidden;
   background: var(--cv-canvas);
-  padding: 64px 0 80px;
-  border-bottom: 1px solid var(--cv-border);
+  padding: 140px 0 80px;
+  border-bottom: 0;
 }
 
 .heroGlow {
   position: absolute;
   inset: 0;
-  background:
-    radial-gradient(50% 60% at 86% 12%, rgba(40, 89, 197, 0.09) 0%, rgba(40, 89, 197, 0) 70%),
-    radial-gradient(45% 55% at 15% 18%, rgba(37, 179, 169, 0.1) 0%, rgba(37, 179, 169, 0) 70%);
+  background: transparent;
   pointer-events: none;
 }
 
@@ -39,15 +37,17 @@
 .heroTitle {
   margin: 0;
   font-size: clamp(38px, 4.6vw, 56px);
-  font-weight: 600;
-  line-height: 1.05;
-  letter-spacing: -0.036em;
+  font-weight: 400;
+  line-height: 1.08;
+  letter-spacing: -0.008em;
   color: var(--cv-navy);
+  text-wrap: balance;
 }
 
 .heroTitle span {
   display: block;
   color: var(--cv-ink-editorial-muted);
+  text-wrap: balance;
 }
 
 .heroLede {
@@ -77,10 +77,10 @@
   align-items: center;
   gap: 6px;
   padding: 6px 12px;
-  border-radius: var(--cv-radius-pill);
+  border-radius: 0;
   background: var(--cv-white);
   border: 1px solid var(--cv-border);
-  font-family: var(--cv-font-mono);
+  font-family: var(--cv-font-ui);
   font-size: 11px;
   font-weight: 600;
   color: var(--cv-ink-secondary);
@@ -97,9 +97,9 @@
 .telemetryCard {
   background: var(--cv-white);
   border: 1px solid var(--cv-border);
-  border-radius: var(--cv-radius-xl);
+  border-radius: 0;
   padding: 24px;
-  box-shadow: var(--cv-shadow-md);
+  box-shadow: none;
 }
 
 .telemetryHead {
@@ -108,7 +108,7 @@
   justify-content: space-between;
   gap: 12px;
   padding-bottom: 14px;
-  border-bottom: 1px solid var(--cv-border);
+  border-bottom: 0;
   margin-bottom: 18px;
 }
 
@@ -127,7 +127,7 @@
 .telemetryTile {
   background: var(--cv-canvas);
   border: 1px solid var(--cv-border);
-  border-radius: var(--cv-radius-sm);
+  border-radius: 0;
   padding: 13px 14px;
 }
 
@@ -140,7 +140,7 @@
 .telemetryTile strong {
   display: block;
   margin-top: 4px;
-  font-family: var(--cv-font-mono);
+  font-family: var(--cv-font-ui);
   font-size: 19px;
   font-weight: 600;
   color: var(--cv-navy);
@@ -149,7 +149,7 @@
 .readinessBarWrap {
   margin-top: 16px;
   padding-top: 14px;
-  border-top: 1px solid var(--cv-border);
+  border-top: 0;
 }
 
 .readinessBarLabel {
@@ -163,15 +163,15 @@
 
 .readinessTrack {
   height: 8px;
-  border-radius: var(--cv-radius-pill);
+  border-radius: 0;
   background: var(--cv-stone);
   overflow: hidden;
 }
 
 .readinessFill {
   height: 100%;
-  border-radius: var(--cv-radius-pill);
-  background: linear-gradient(90deg, var(--cv-teal) 0%, var(--cv-teal-light) 100%);
+  border-radius: 0;
+  background: #1e4240;
   transition: width 0.35s var(--cv-ease);
 }
 
@@ -181,7 +181,7 @@
 .reconBand {
   background: var(--cv-ivory);
   padding: 88px 0;
-  border-bottom: 1px solid var(--cv-border);
+  border-bottom: 0;
 }
 
 .editorialHead {
@@ -195,10 +195,11 @@
 .editorialHead h2 {
   margin: 0;
   font-size: clamp(28px, 3.2vw, 40px);
-  font-weight: 600;
+  font-weight: 400;
   line-height: 1.08;
-  letter-spacing: -0.032em;
+  letter-spacing: -0.008em;
   color: var(--cv-navy);
+  text-wrap: balance;
 }
 
 .editorialHead p {
@@ -218,12 +219,12 @@
 .reconNode {
   background: var(--cv-white);
   border: 1px solid var(--cv-border);
-  border-radius: var(--cv-radius-md);
+  border-radius: 0;
   padding: 18px;
 }
 
 .reconNodeTag {
-  font-family: var(--cv-font-mono);
+  font-family: var(--cv-font-ui);
   font-size: 10.5px;
   font-weight: 600;
   color: var(--cv-teal);
@@ -234,8 +235,9 @@
 .reconNode h3 {
   margin: 6px 0 6px;
   font-size: 15.5px;
-  font-weight: 600;
+  font-weight: 400;
   color: var(--cv-navy);
+  text-wrap: balance;
 }
 
 .reconNode p {
@@ -259,14 +261,13 @@
 .darkGlow {
   position: absolute;
   inset: 0;
-  background:
-    radial-gradient(45% 60% at 80% 20%, rgba(118, 98, 168, 0.16) 0%, rgba(118, 98, 168, 0) 70%),
-    radial-gradient(45% 60% at 18% 80%, rgba(37, 179, 169, 0.12) 0%, rgba(37, 179, 169, 0) 70%);
+  background: transparent;
   pointer-events: none;
 }
 
 .darkBand .editorialHead h2 {
   color: var(--cv-white);
+  text-wrap: balance;
 }
 
 .darkBand .editorialHead p {
@@ -285,15 +286,15 @@
 .lineageList {
   display: flex;
   flex-direction: column;
-  border-top: 1px solid rgba(255, 255, 255, 0.14);
+  border-top: 0;
 }
 
 .lineageItem {
   width: 100%;
   text-align: left;
   border: 0;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.12);
-  border-left: 3px solid transparent;
+  border-bottom: 0;
+  border-left: 0;
   background: transparent;
   padding: 15px 14px;
   color: var(--cv-white);
@@ -319,7 +320,7 @@
 }
 
 .lineageItemTop code {
-  font-family: var(--cv-font-mono);
+  font-family: var(--cv-font-ui);
   font-size: 11.5px;
   color: var(--cv-teal-light);
 }
@@ -340,8 +341,8 @@
 
 .lineageCanvas {
   background: rgba(255, 255, 255, 0.045);
-  border: 1px solid rgba(255, 255, 255, 0.14);
-  border-radius: var(--cv-radius-lg);
+  border: 0;
+  border-radius: 0;
   padding: 28px;
 }
 
@@ -351,13 +352,13 @@
   justify-content: space-between;
   gap: 16px;
   padding-bottom: 18px;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.12);
+  border-bottom: 0;
   flex-wrap: wrap;
 }
 
 .lineageTagInline {
   display: inline-block;
-  font-family: var(--cv-font-mono);
+  font-family: var(--cv-font-ui);
   font-size: 11px;
   font-weight: 600;
   color: var(--cv-teal-light);
@@ -367,8 +368,9 @@
 .lineageHeader h3 {
   margin: 4px 0 0;
   font-size: 20px;
-  font-weight: 600;
+  font-weight: 400;
   color: var(--cv-white);
+  text-wrap: balance;
 }
 
 .lineageHeader p {
@@ -382,7 +384,7 @@
   gap: 4px;
   padding: 4px;
   background: rgba(255, 255, 255, 0.07);
-  border-radius: var(--cv-radius-sm);
+  border-radius: 0;
   margin: 18px 0;
 }
 
@@ -391,7 +393,7 @@
   background: transparent;
   color: rgba(255, 255, 255, 0.75);
   padding: 7px 14px;
-  border-radius: var(--cv-radius-xs);
+  border-radius: 0;
   font-size: 12.5px;
   font-weight: 600;
   cursor: pointer;
@@ -411,14 +413,14 @@
 
 .lineageBox {
   background: rgba(11, 21, 33, 0.6);
-  border: 1px solid rgba(255, 255, 255, 0.14);
-  border-radius: var(--cv-radius-sm);
+  border: 0;
+  border-radius: 0;
   padding: 15px 16px;
 }
 
 .lineageBox span {
   display: block;
-  font-family: var(--cv-font-mono);
+  font-family: var(--cv-font-ui);
   font-size: 10.5px;
   color: var(--cv-teal-light);
   margin-bottom: 5px;
@@ -432,7 +434,7 @@
 }
 
 .lineageArrow {
-  font-family: var(--cv-font-mono);
+  font-family: var(--cv-font-ui);
   font-size: 16px;
   color: var(--cv-teal-light);
 }
@@ -461,7 +463,7 @@
 .governanceBand {
   background: var(--cv-white);
   padding: 88px 0;
-  border-bottom: 1px solid var(--cv-border);
+  border-bottom: 0;
 }
 
 .boundaryMatrix {
@@ -472,9 +474,9 @@
 }
 
 .boundaryCol {
-  border-radius: var(--cv-radius-lg);
+  border-radius: 0;
   padding: 26px;
-  border: 1px solid var(--cv-border);
+  border: 0;
 }
 
 .boundaryAuto {
@@ -482,15 +484,16 @@
 }
 
 .boundaryHuman {
-  background: linear-gradient(155deg, #f3faf9 0%, #eef5fc 100%);
+  background: #f2ede3;
   border-color: var(--cv-teal-border);
 }
 
 .boundaryCol h3 {
   margin: 6px 0 14px;
   font-size: 18px;
-  font-weight: 600;
+  font-weight: 400;
   color: var(--cv-navy);
+  text-wrap: balance;
 }
 
 .boundaryList {
@@ -524,8 +527,8 @@
 .closeSummaryBar {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
-  border-top: 1px solid var(--cv-border-strong);
-  border-bottom: 1px solid var(--cv-border-strong);
+  border-top: 0;
+  border-bottom: 0;
   margin-bottom: 36px;
 }
 
@@ -550,7 +553,7 @@
 }
 
 .closeStat strong {
-  font-family: var(--cv-font-mono);
+  font-family: var(--cv-font-ui);
   font-size: 22px;
   font-weight: 600;
   color: var(--cv-navy);
@@ -566,7 +569,7 @@
 .depStream {
   display: flex;
   flex-direction: column;
-  border-top: 1px solid var(--cv-border-strong);
+  border-top: 0;
 }
 
 .depRow {
@@ -575,7 +578,7 @@
   justify-content: space-between;
   gap: 16px;
   padding: 16px 0;
-  border-bottom: 1px solid var(--cv-border);
+  border-bottom: 0;
 }
 
 .depRow strong {
@@ -594,7 +597,7 @@
 
 .depMeta {
   display: block;
-  font-family: var(--cv-font-mono);
+  font-family: var(--cv-font-ui);
   font-size: 11px;
   color: var(--cv-ink-muted);
   margin-top: 5px;
@@ -602,16 +605,17 @@
 
 .signoffStrip {
   padding: 20px 0;
-  border-top: 1px solid var(--cv-border-strong);
-  border-bottom: 1px solid var(--cv-border);
+  border-top: 0;
+  border-bottom: 0;
   margin-bottom: 24px;
 }
 
 .signoffStrip h3 {
   margin: 0 0 6px;
   font-size: 16px;
-  font-weight: 600;
+  font-weight: 400;
   color: var(--cv-navy);
+  text-wrap: balance;
 }
 
 .signoffStrip p {
@@ -648,7 +652,7 @@
 }
 
 .auditStream small {
-  font-family: var(--cv-font-mono);
+  font-family: var(--cv-font-ui);
   font-size: 11px;
   color: var(--cv-ink-muted);
 }
@@ -666,7 +670,7 @@
 
 .governanceRule strong {
   display: block;
-  font-family: var(--cv-font-mono);
+  font-family: var(--cv-font-ui);
   font-size: 11.5px;
   color: var(--cv-teal);
   margin-bottom: 4px;

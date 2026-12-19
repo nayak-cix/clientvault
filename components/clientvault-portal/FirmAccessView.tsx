@@ -160,21 +160,23 @@ export default function FirmAccessView() {
   return (
     <main className={styles.loginPage}>
       <div className={styles.loginTopBar}>
-        <Link className={styles.loginBrand} href="/" aria-label="ClientVault home">
-          <ClientVaultLogo tone="light" size={30} />
-        </Link>
         <Link className={styles.loginBackLink} href="/">
-          Return to overview
+          ← Return to overview
         </Link>
       </div>
 
       <section className={styles.loginCenter} aria-labelledby="login-title">
         <div className={styles.loginCard}>
+          <div className={styles.loginLogoWrap}>
+            <Link className={styles.loginBrand} href="/" aria-label="ClientVault home">
+              <ClientVaultLogo tone="light" size={30} />
+            </Link>
+          </div>
+
           {step === 'credentials' && (
             <>
               <div className={styles.loginIntro}>
-                <h1 id="login-title">Firm access</h1>
-                <p>Sign in to your financial close and exception workbench.</p>
+                <h1 id="login-title">Access your firm&apos;s workspace</h1>
               </div>
 
               <form className={styles.loginForm} onSubmit={submitCredentials} noValidate>
@@ -188,7 +190,6 @@ export default function FirmAccessView() {
                     name="firmId"
                     value={firmId}
                     onChange={(e) => setFirmId(e.target.value)}
-                    placeholder="e.g. ARBOR-CO (required if multi-firm)"
                     autoComplete="organization"
                   />
                 </div>
@@ -204,7 +205,6 @@ export default function FirmAccessView() {
                     type="email"
                     value={email}
                     onChange={(e) => setEmail(e.target.value)}
-                    placeholder="name@firm.com"
                     autoComplete="username"
                     required
                   />
@@ -222,7 +222,6 @@ export default function FirmAccessView() {
                       type={showPassword ? 'text' : 'password'}
                       value={password}
                       onChange={(e) => setPassword(e.target.value)}
-                      placeholder="Enter your password"
                       autoComplete="current-password"
                       required
                     />
@@ -256,7 +255,7 @@ export default function FirmAccessView() {
                       setStep('reset');
                     }}
                   >
-                    Forgot password?
+                    Forgot credentials?
                   </button>
                 </div>
 
@@ -271,19 +270,13 @@ export default function FirmAccessView() {
                 </button>
               </form>
 
-              <div className={styles.demoAccessBox}>
-                <div>
-                  <strong>Interactive demonstration workbench</strong>
-                  <p>
-                    Inspect the close control, reconciliation, and exception workflows using clearly labelled illustrative data.
-                  </p>
-                </div>
+              <div className={styles.demoAccessRow}>
                 <Link
                   href="/dashboard?mode=demo"
                   className={
                     standalonePreviewAvailable
                       ? styles.primaryButton
-                      : styles.secondaryLinkButton
+                      : styles.textLinkBtn
                   }
                 >
                   Open demonstration workbench
@@ -422,7 +415,6 @@ export default function FirmAccessView() {
                     type="email"
                     value={resetEmail}
                     onChange={(e) => setResetEmail(e.target.value)}
-                    placeholder="name@firm.com"
                     required
                   />
                 </div>
@@ -455,12 +447,8 @@ export default function FirmAccessView() {
             </>
           )}
 
-          <div className={styles.loginFoot}>
-            <span className={styles.secureDot} aria-hidden="true" />
-            <span>Protected firm workspace · Authorised personnel only</span>
-          </div>
           <p className={styles.legal}>
-            Access is restricted to authorised firm personnel. Session cookies, tenant isolation, and MFA verification follow firm security policy.
+            Authorised firm personnel only. Session cookies, tenant isolation, and MFA verification follow firm security policy.
           </p>
         </div>
       </section>
